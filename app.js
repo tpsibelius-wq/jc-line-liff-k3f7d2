@@ -263,8 +263,28 @@ function switchToAdmin(){
 }
 
 // イベントを友だちに転送（LINE内なら送り先を選ぶ画面、外のブラウザなら LINE の共有URL）
+// トークと申込画面の共通文面。長い場合は項目単位で短くし、文の途中で切らない。
+function invitationText_(name, date, time, place, fee, addUrl) {
+  var prefix = "よかったら、一緒に参加しませんか？\n\n";
+  var when = [date, time].filter(Boolean).join(" ");
+  var detail = [name, when, place && "会場　" + place, fee && "参加費　" + fee].filter(Boolean);
+  var end = "\n\n沼津JC公式LINEの友だち追加はこちら\n" + addUrl
+    + "\n追加済みの方はメニューの「イベントを見る・申し込む」へ";
+  var fits = function (msg) { return ("https://line.me/R/share?text=" + encodeURIComponent(msg)).length <= 1000; };
+  var text = prefix + detail.join("\n") + end;
+  if (fits(text)) return text;
+  end = "\n\n沼津JC公式LINEを友だち追加\n" + addUrl + "\n申込はメニューの「イベントを見る・申し込む」から";
+  detail = [name, when, place, fee].filter(Boolean);
+  while (detail.length) {
+    text = prefix + detail.join("\n") + end;
+    if (fits(text)) return text;
+    detail.pop();
+  }
+  return prefix + "沼津JCのイベント" + end;
+}
+
 function shareEvent(e){
-  var text = "【沼津JC】" + e.date + " " + e.name + (e.place ? "\n場所: " + e.place : "") + (e.liff ? "\n申込: " + e.liff : "");
+  var text = invitationText_(e.name, e.date, e.time, e.place, e.fee, (window.JC_CONFIG || {}).ADD_URL || "https://line.me/R/ti/p/@829ipabd");
   if (window.liff && liff.isApiAvailable && liff.isApiAvailable("shareTargetPicker")) liff.shareTargetPicker([{ type: "text", text: text }]).catch(function(){});
   else window.open("https://line.me/R/share?text=" + encodeURIComponent(text), "_blank");
 }
