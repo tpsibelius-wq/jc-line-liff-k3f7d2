@@ -779,6 +779,111 @@ $("a_img").addEventListener("change", function(ev){
   r.readAsDataURL(f);
 });
 
+// 案内文の取り込み。外部に送信せず、読み切れない行は案内文に残す。
+function parseEventText(text, today){
+  var fields = {}, notes = [], rest = [], dates = [], times = [], limits = [];
+  var dayPattern = /(?:(20\d{2})\s*[年./-]\s*)?(\d{1,2})\s*[月/]\s*(\d{1,2})(?!\d)\s*日?(?:\s*\(([日月火水木金土])(?:曜(?:日)?)?(?:・祝)?\))?/g;
+  var clockPattern = /(?:午前|午後)?\s*\d{1,2}(?::\d{2}|時(?:半|\d{1,2}分)?)/g;
+  function pad(v){ return String(v).padStart(2,"0"); }
+  function day(m, ref, deadline){
+    var year = Number(m[1] || ref.slice(0,4)), md = pad(m[2])+"-"+pad(m[3]);
+    if (!m[1] && md !== ref.slice(5)){
+      if (deadline && md > ref.slice(5)) year--;
+      if (!deadline && md < ref.slice(5)) year++;
+    }
+    var iso = year+"-"+md, dt = new Date(iso+"T00:00:00Z");
+    if (!isFinite(dt) || dt.toISOString().slice(0,10) !== iso || (m[4] && "日月火水木金土"[dt.getUTCDay()] !== m[4])) return "";
+    return iso;
+  }
+  function clock(v){
+    var m = v.trim().match(/^(午前|午後)?\s*(\d+)(?:時|:)(半|\d+)?/);
+    var h = Number(m[2]), min = m[3] === "半" ? 30 : Number(m[3] || 0);
+    if (h>23 || min>59 || (m[1] && h>12)) return "";
+    if (m[1]) h = h%12 + (m[1] === "午後" ? 12 : 0);
+    return pad(h)+":"+pad(min);
+  }
+  var labels = {イベント名:"name",タイトル:"name",名称:"name",会場:"place",場所:"place",開催場所:"place",参加費:"fee",会費:"fee",料金:"fee",定員:"cap",募集人数:"cap",地図:"map",地図URL:"map",アクセス:"map"};
+  text.trim().replace(/([^\s])[ \t　]+(?=(?:会場|場所|会費|参加費|定員|申込締切|時間|日時)[：:])/g,"$1\n").split(/\r?\n/).forEach(function(raw,i){
+    var line = raw.trim().replace(/^[\s#*・●■◆▶📍📅🗓🕐⏰💰👥🎉📝📌🕒🕖🏢💴👤🗺⏳🔸🔹️]+/u,"").replace(/^[-+]\s+/,"").replace(/\*\*/g,"").replace(/^【([^】]+)】\s*/,"$1 ").trim();
+    if (!line && raw.trim()) return;
+    var s = line.normalize("NFKC");
+    var labeled = line.match(/^(イベント名|タイトル|名称|開催場所|会場|場所|参加費|会費|料金|定員|募集人数|地図URL|地図|アクセス)(?:\s*[:：]\s*|\s+)(.+)$/);
+    if (labeled){
+      var key = labels[labeled[1]], value = labeled[2].trim();
+      if (key === "cap"){
+        var cap = value.normalize("NFKC").match(/^(?:先着|最大)?\s*([1-9]\d*)\s*(?:人|名)?(?:様)?$/);
+        value = cap ? cap[1] : "";
+      }
+      if (key === "map" && !/^https:\/\/(?:maps\.app\.goo\.gl\/|goo\.gl\/maps\/|maps\.google\.(?:com|co\.jp)\/|(?:www\.)?google\.(?:com|co\.jp)\/maps)[^\s]*$/.test(value)) value = "";
+      if (value && !fields[key]) { fields[key] = value; return; }
+      rest.push(raw); return;
+    }
+    if (/^https:\/\/(?:maps\.app\.goo\.gl\/|goo\.gl\/maps\/|maps\.google\.(?:com|co\.jp)\/|(?:www\.)?google\.(?:com|co\.jp)\/maps)\S+$/.test(line) && !fields.map){
+      fields.map = line; return;
+    }
+    if (/https?:|^(?:予約配信|配信|申込開始|申し込み開始)/.test(s)){ rest.push(raw); return; }
+    s = s.replace(/(20\d\d)[.-](\d{1,2})[.-](\d{1,2})/g,"$1年$2月$3日");
+    var ds = Array.from(s.matchAll(dayPattern)).filter(function(m){ return !m.index || !/[\d./-]/.test(s[m.index-1]); });
+    if (/締[め切]|〆|申(?:し)?込(?:み)?(?:期限|期日|.*まで)/.test(s)){
+      ds.forEach(function(m){ limits.push(m); });
+      if (ds.length !== 1 || s.match(clockPattern) || /開催|日時/.test(s)) rest.push(raw);
+      if (s.match(clockPattern)) notes.push("締切は日付単位です。時刻の指定は案内文に残しました。");
+      return;
+    }
+    var detail = /^(?:開催日時|開催日|日時|日程|日付|開催時間|時間|開始時刻|時間帯)\s*[:：]?\s*/;
+    if (/^(?:開場|受付|集合|住所)/.test(s)) { rest.push(raw); return; }
+    var timed = s.replace(/\([^)]*(?:受付|開場|集合)[^)]*\)/g,"").replace(/(?:受付|開場|集合).*$/,"");
+    var ts = timed.match(clockPattern) || [];
+    if (ds.length || ts.length || detail.test(s)){
+      ds.forEach(function(m){ dates.push(m); });
+      if (ts.length){
+        var vals = ts.map(clock);
+        times.push(vals.length <= 2 && vals.every(Boolean) && (vals.length === 1 || (vals[0]<vals[1] && /[~〜\-–—]|から/.test(timed.replace(dayPattern,"")))) ? vals.join("〜") : "");
+      }
+      var extra = s.replace(detail,"").replace(dayPattern,"").replace(clockPattern,"").replace(/から|まで|[\s~〜\-–—:]/g,"");
+      if (extra || ds.length>1 || ts.length>2 || (!ds.length && !ts.length)) rest.push(raw);
+      return;
+    }
+    if (i === 0 && line && line.length <= 60 && !/[。!?！？]$/.test(line) && !/^(?:こんにちは|皆さま|皆様|お知らせ|ご案内|案内文|=)/.test(line)){
+      fields.name = line; return;
+    }
+    rest.push(raw);
+  });
+  if (dates.length === 1) fields.date = day(dates[0],today,false);
+  if (times.length === 1) fields.time = times[0];
+  if (limits.length === 1 && (fields.date || limits[0][1])) fields.deadline = day(limits[0],fields.date || today,true);
+  if (fields.deadline && fields.date && (fields.deadline>fields.date || fields.deadline<today)) fields.deadline = "";
+  if (dates.length && !fields.date) notes.push("開催日が複数あるか、日付・曜日が合いません。");
+  if (fields.date && !dates[0][1]) notes.push("年を補いました。開催年をご確認ください。");
+  if (fields.date && fields.date<today) notes.push("開催日が過去の日付です。");
+  if (times.length && !fields.time) notes.push("開催時間を確認してください。");
+  if (limits.length && !fields.deadline) notes.push("締切日を確認してください。");
+  fields.desc = rest.join("\n").trim();
+  return { fields: fields, notes: notes };
+}
+
+function importEvent(){
+  var input = $("import_text"), note = $("import_note");
+  if (!input.value.trim()){ note.textContent = "案内文を貼り付けてください。"; input.focus(); return; }
+  var result = parseEventText(input.value, new Date(Date.now()+9*3600000).toISOString().slice(0,10));
+  var names = { name:"イベント名", date:"開催日", time:"時間", place:"場所", deadline:"締切日", cap:"定員", fee:"参加費", map:"地図", desc:"案内文" };
+  var filled = [], missing = [], skipped = [];
+  Object.keys(names).forEach(function(k){
+    var box = $("a_"+k), value = result.fields[k];
+    if (value && /^\s*=/.test(value)){ result.notes.push(names[k]+"の先頭に「=」があるため取り込めません。"); value = ""; }
+    if (value && box.value && box.value !== value) skipped.push(names[k]);
+    if (!box.value && value){ box.value = value; filled.push(names[k]); }
+    if (!box.value && ["name","date","time","place"].includes(k)) missing.push(names[k]);
+  });
+  var lines = [filled.length ? "入力しました　"+filled.join("・") : "新たに入力した項目はありません。"];
+  if (skipped.length) lines.push("入力済みのため変更なし　"+skipped.join("・"));
+  if (missing.length) lines.push("空欄　"+missing.join("・"));
+  if (!$("a_deadline").value) lines.push("締切日は空欄です。必要な場合は指定してください。");
+  note.textContent = lines.concat(result.notes, "下の入力欄とプレビューを確認してください。").join("\n");
+  autosizeTA($("a_desc")); updatePreview();
+  note.scrollIntoView({block:"start",behavior:"smooth"});
+}
+
 // 開催日を入れたら締切日を2日前で自動提案（締切が空欄のときだけ）
 $("a_date").addEventListener("change", function(){
   if ($("a_deadline").value) return;
@@ -861,6 +966,7 @@ function renderAdmin(st){
   $("a_sheet").href = st.sheetUrl;
   $("pc_url").textContent = location.href.replace(/[?#].*$/, "").replace(/[^\/]*$/, "") + "admin.html";
   renderEventTable(st);
+  $("import_box").hidden = !!$("a_ev").value || !!COPY_FROM;
   renderAdmins(st);
   renderTexts(st);
   renderApplicants();
@@ -977,6 +1083,8 @@ function adminAddApply(){
 }
 
 function clearForm(){
+  $("import_text").value = ""; $("import_note").textContent = "";
+  $("import_box").hidden = !!$("a_ev").value;
   ["a_name","a_date","a_time","a_place","a_desc","a_deadline","a_cap","a_fee","a_map","a_sched"].forEach(function(id){ $(id).value = ""; });
   $("a_active").checked = true; $("a_dlremind").checked = false; $("a_thanks").checked = true;
   A_IMG = ""; A_RATIO = ""; COPY_FROM = ""; $("a_prev").style.display = "none"; $("a_img").value = ""; $("a_rmimg").checked = false;

@@ -9,7 +9,7 @@
 <link rel="preload" as="script" href="https://static.line-scdn.net/liff/edge/2/sdk.js">
 <title>沼津JC公式LINE</title>
 <link rel="icon" href="assets/emblem_shield.png"><link rel="apple-touch-icon" href="assets/oa_icon.png">
-<link rel="stylesheet" href="styles.css?v=202612181000">
+<link rel="stylesheet" href="styles.css?v=202612181048">
 </head>
 <body>
 <header id="hdr"><img src="assets/logo.png" alt="沼津青年会議所" class="hlogo"><span id="hdr_t">沼津JC公式LINE</span></header>
@@ -80,6 +80,7 @@
     <h3>1. イベントの前と当日</h3>
     <ol>
       <li>2〜3週間前: <span class="kw">イベント</span> で登録する（画像・日時・場所・締切・定員・参加費・地図）</li>
+      <li>案内文がある場合は「＋ 新しいイベント」で全文を貼り付け、「下の欄に入力する」を押す。開催年・時間・場所・締切と、案内文に残った内容を確認する。予約配信の日時は別に指定する</li>
       <li>登録の後: 「保存して、自分にだけテスト送信する」を押し、LINE での表示を確認する</li>
       <li>配信: 「保存して、今すぐ全員に配信する」を押す。日時を指定する場合は、予約配信の日時を入力して保存する</li>
       <li>締切2日前の案内が必要な場合: 「詳しい設定」でチェックする</li>
@@ -146,7 +147,7 @@
     <div class="t">イベント登録・配信</div>
     <div id="ev_table"></div>
     <div style="display:flex;flex-wrap:wrap;gap:6px;justify-content:space-between;align-items:center;margin:8px 0">
-      <button type="button" onclick="$('a_ev').value=''; adminLoad(); window.scrollTo({top: document.getElementById('a_name').offsetTop - 80, behavior: 'smooth'});" style="background:var(--blue);color:#fff;font-size:13px;padding:8px 12px">＋ 新しいイベント</button>
+      <button type="button" onclick="$('a_ev').value=''; adminLoad(); $('import_box').scrollIntoView({behavior:'smooth'});" style="background:var(--blue);color:#fff;font-size:13px;padding:8px 12px">＋ 新しいイベント</button>
       <span id="ev_editing" class="hint"></span>
       <button type="button" id="ev_copy" class="b_sub" style="display:none;font-size:12px;padding:6px 10px;min-height:30px" onclick="adminCopy()">複製して新規作成</button>
       <button type="button" id="ev_del" class="b_abs" style="display:none;font-size:12px;padding:6px 10px;min-height:30px" onclick="adminDeleteEvent()">イベントを削除</button>
@@ -154,6 +155,14 @@
     <select id="a_ev" onchange="adminLoad()" style="display:none"><option value="">（新規作成）</option></select>
     <div id="ev_status" class="hint" style="display:none"></div>
     <label style="font-weight:normal"><input type="checkbox" id="a_showold" style="width:auto" onchange="renderAdmin(STATE)"> 過去のイベントも表示</label>
+    <div id="import_box">
+      <label for="import_text">案内文をまとめて貼り付ける</label>
+      <div class="hint">AIで作った文章もそのまま使えます。項目ごとに改行すると読み取りやすくなります。</div>
+      <textarea id="import_text" rows="5" placeholder="第13回 異業種交流会&#10;日時：2027年1月15日（金）19:00〜21:00&#10;会場：沼津駅前ホール&#10;会費：5,000円&#10;初めての方もお気軽にご参加ください。"></textarea>
+      <button type="button" id="import_apply" onclick="importEvent()">下の欄に入力する</button>
+      <div class="hint">ここでは保存・配信されません。入力済みの欄はそのまま残ります。</div>
+      <div id="import_note" role="status"></div>
+    </div>
     <label>イベント名 ※必須</label><input id="a_name">
     <div class="hint">登録済みのイベントの名称を変更して保存すると、申込の記録のイベント名も変更されます</div>
     <label>開催日</label><input id="a_date" type="date">
@@ -161,7 +170,7 @@
     <label>場所</label><input id="a_place">
     <label>案内文</label><textarea id="a_desc"></textarea>
     <label>申込締切日</label><input id="a_deadline" type="date">
-    <div class="hint">未入力の場合は締切なし。開催日を入力すると、2日前の日付が自動で入力されます</div>
+    <div class="hint">空欄なら締切なし。開催日を手で選ぶと2日前を提案します。貼り付けの場合は文中にある締切だけを入力します。</div>
     <label>定員</label><input id="a_cap" type="number" min="1">
     <div class="hint">未入力の場合は制限なし</div>
     <label>参加費（任意）</label><input id="a_fee" placeholder="3,000円（当日現金）">
@@ -273,7 +282,7 @@
 </div>
 <div id="dbg" style="font-size:10px;color:#999;margin-top:20px;word-break:break-all"></div>
 </div>
-<script src="config.js?v=202612181000"></script>
+<script src="config.js?v=202612181048"></script>
 <script>
 // LINEの部品の読込を待たずに、イベント一覧だけの写し（個人情報なし）を先に取りに行く
 var WORKER = (window.JC_CONFIG || {}).WORKER || "";
@@ -283,6 +292,6 @@ try {
 } catch (e) {}
 </script>
 <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
-<script src="app.js?v=202612181000"></script>
+<script src="app.js?v=202612181048"></script>
 </body>
 </html>
