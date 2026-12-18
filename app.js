@@ -312,8 +312,8 @@ function render(st){
   var pf0 = st.prefill || {}; // 申込歴がない人は空
   $("f_name").value = pf0.name || $("f_name").value;
   $("f_company").value = pf0.company || $("f_company").value;
-  $("f_contact").value = st.prefill.contact || $("f_contact").value;
-  $("f_shokai").value = st.prefill.shokai || $("f_shokai").value;
+  $("f_contact").value = pf0.contact || $("f_contact").value;
+  $("f_shokai").value = pf0.shokai || $("f_shokai").value;
   $("formbox").style.display = "none";
   $("done").style.display = "none";
   var tgt = STATE.events.filter(function(e){ return e.name === TARGET && e.open && !e.applied; })[0];
@@ -337,27 +337,14 @@ function openForm(e, edit){
   // 画面から外した項目（業種・きっかけ・同伴者名・メモ）は、前回の値を変えずに送る（変更の申込で空にしない）
   FORM_KEEP = { gyoshu: src.gyoshu || "", kikkake: src.kikkake || "", dohan: src.dohan || "", memo: my ? (my.memo || "") : "" };
   $("f_doui").checked = !!edit;
-  // 2回目以降（氏名・連絡先が分かっている）はクイック申込を優先
-  var canQuick = !edit && !!pf.name && !!pf.contact;
-  $("quick").style.display = canQuick ? "block" : "none";
-  $("full").style.display = canQuick ? "none" : "block";
-  if (canQuick){
-    $("q_summary").textContent = pf.name + (pf.company ? "（" + pf.company + "）" : "") + "／" + pf.contact;
-    $("q_dohan_count").value = "0"; $("q_doui").checked = false;
-  }
   f.style.display = "block";
   f.scrollIntoView({ behavior: "smooth" });
 }
 
 var FORM_KEEP = {};
-function showFull(){ $("quick").style.display = "none"; $("full").style.display = "block"; }
 
-function sendApply(fromQuick){
-  var pf = STATE.prefill || {};
-  var d = fromQuick
-    ? { name: pf.name, company: pf.company || "", gyoshu: pf.gyoshu || "", contact: pf.contact, kikkake: pf.kikkake || "", shokai: pf.shokai || "",
-        dohanCount: $("q_dohan_count").value, dohan: "", memo: "", doui: $("q_doui").checked }
-    : { name: $("f_name").value, company: $("f_company").value, gyoshu: FORM_KEEP.gyoshu || "", contact: $("f_contact").value,
+function sendApply(){
+  var d = { name: $("f_name").value, company: $("f_company").value, gyoshu: FORM_KEEP.gyoshu || "", contact: $("f_contact").value,
         kikkake: FORM_KEEP.kikkake || "", shokai: $("f_shokai").value,
         dohanCount: $("f_dohan_count").value, dohan: Number($("f_dohan_count").value) > 0 ? (FORM_KEEP.dohan || "") : "", memo: FORM_KEEP.memo || "", doui: $("f_doui").checked };
   if (!String(d.name || "").trim()){ alert("お名前を入力してください"); return; }
@@ -366,15 +353,14 @@ function sendApply(fromQuick){
   var looksOk = ct.replace(/\D/g, "").length >= 10 || ct.indexOf("@") > 0;
   if (!looksOk && !confirm("連絡先「" + ct + "」は、電話番号またはメールアドレスの形式ではありません。入力した内容で送信しますか？")) return;
   if (!d.doui){ alert("同意のチェックをお願いします"); return; }
-  var btns = ["send", "q_send"];
-  btns.forEach(function(id){ $(id).disabled = true; });
+  $("send").disabled = true;
   say("送信中…");
   api("liff_apply", { ev: $("formbox").dataset.ev, data: d }).then(function(st){
-    btns.forEach(function(id){ $(id).disabled = false; });
+    $("send").disabled = false;
     render(st);
     showDone(st);
     window.scrollTo({ top: 0, behavior: "smooth" });
-  }).catch(function(e){ btns.forEach(function(id){ $(id).disabled = false; }); say("エラー: " + e.message); });
+  }).catch(function(e){ $("send").disabled = false; say("エラー: " + e.message); });
 }
 
 function showDone(st){

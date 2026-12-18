@@ -9,7 +9,7 @@
 <link rel="preload" as="script" href="https://static.line-scdn.net/liff/edge/2/sdk.js">
 <title>沼津JC公式LINE</title>
 <link rel="icon" href="assets/emblem_shield.png"><link rel="apple-touch-icon" href="assets/oa_icon.png">
-<link rel="stylesheet" href="styles.css?v=202612181132">
+<link rel="stylesheet" href="styles.css?v=202612181142">
 </head>
 <body>
 <header id="hdr"><img src="assets/logo.png" alt="沼津青年会議所" class="hlogo"><span id="hdr_t">沼津JC公式LINE</span></header>
@@ -29,25 +29,15 @@
   <div id="formbox" class="panel">
     <div class="t" id="ftitle"></div>
     <div class="m" id="ffee"></div>
-    <div id="quick" style="display:none">
-      <div class="hist" style="margin-top:8px">前回の内容で申し込みます：<br><b id="q_summary"></b></div>
-      <label>同伴人数</label>
-      <select id="q_dohan_count"><option value="0">0名（ご本人のみ）</option><option value="1">1名</option><option value="2">2名</option><option value="3">3名</option><option value="4">4名</option><option value="5">5名</option></select>
-      <label style="font-weight:normal"><input type="checkbox" id="q_doui" style="width:auto"> 個人情報の取り扱いに同意します（下の「取り扱いについて」参照）</label>
-      <button id="q_send" class="join" onclick="sendApply(true)">申し込む</button>
-      <button class="cancel" onclick="showFull()">氏名・連絡先などを修正して申し込む</button>
-    </div>
     <div id="full">
       <label>お名前 ※必須</label><input id="f_name" autocomplete="name" enterkeyhint="next">
       <label>連絡先（電話またはメール）※必須</label><input id="f_contact" autocomplete="tel" enterkeyhint="next" placeholder="090-0000-0000 または メールアドレス">
-      <details id="f_more" style="margin-top:10px"><summary style="font-size:13px;color:var(--navy);padding:6px 0">任意の項目（会社名・紹介者・同伴人数）</summary>
-      <label>会社名・屋号</label><input id="f_company" autocomplete="organization">
-      <label>ご紹介者</label><input id="f_shokai">
-      <label>同伴人数</label>
+      <label for="f_company">会社名・屋号（任意）</label><input id="f_company" autocomplete="organization">
+      <label for="f_shokai">ご紹介者（任意）</label><input id="f_shokai">
+      <label for="f_dohan_count">同伴人数（任意）</label>
       <select id="f_dohan_count"><option value="0">0名（ご本人のみ）</option><option value="1">1名</option><option value="2">2名</option><option value="3">3名</option><option value="4">4名</option><option value="5">5名</option></select>
-      </details>
       <label style="font-weight:normal"><input type="checkbox" id="f_doui" style="width:auto"> 個人情報の取り扱いに同意します（下の「取り扱いについて」参照）</label>
-      <button id="send" onclick="sendApply(false)">申し込む</button>
+      <button id="send" onclick="sendApply()">申し込む</button>
     </div>
     <details id="policy" style="margin-top:12px;font-size:12px;color:#555">
       <summary>個人情報の取り扱いについて（v2 暫定・2026-12-16）</summary>
@@ -269,7 +259,7 @@
 </div>
 <div id="dbg" style="font-size:10px;color:#999;margin-top:20px;word-break:break-all"></div>
 </div>
-<script src="config.js?v=202612181132"></script>
+<script src="config.js?v=202612181142"></script>
 <script>
 // LINEの部品の読込を待たずに、イベント一覧だけの写し（個人情報なし）を先に取りに行く
 var WORKER = (window.JC_CONFIG || {}).WORKER || "";
@@ -279,6 +269,6 @@ try {
 } catch (e) {}
 </script>
 <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
-<script src="app.js?v=202612181132"></script>
+<script src="app.js?v=202612181142"></script>
 </body>
 </html>
