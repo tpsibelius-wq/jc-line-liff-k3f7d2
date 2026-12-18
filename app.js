@@ -411,7 +411,7 @@ function showDone(st){
 
 // ---- イベント当日の道具（受付名簿の印刷・申込QR）----
 function escHtml(v){ return String(v == null ? "" : v).replace(/[&<>"]/g, function(ch){ return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]; }); }
-function logoImg(){ return "<img src='" + new URL("assets/logo@2x.png", location.href).href + "' style='height:34px;float:left;margin:0 12px 6px 0'>"; }
+function logoImg(){ return "<img src='" + new URL("assets/jci-numazu-v2.png", location.href).href + "' style='height:50px;float:left;margin:0 12px 6px 0'>"; }
 function openPrintWindow(html){
   var w = window.open("", "_blank");
   if (!w){ alert("印刷用の画面を開けませんでした。PCのブラウザで開いてください"); return null; }
@@ -433,7 +433,7 @@ function printRoster(){
   openPrintWindow(html);
 }
 // 申込QR: そのイベントの申込画面に直接飛ぶ LIFF URL（卓上POP・受付での飛び込み用）
-// QR（中央に JCI エンブレム。誤り訂正を H にして中央の欠けを補う。エンブレムが読めなければ素のQRのまま）
+// QR（中央に余白込みの沼津JCロゴ。誤り訂正は H。ロゴが読めなければ素のQRのまま）
 function brandQr(parent, text, size){
   var holder = el("div", ""); holder.style.display = "inline-block"; parent.appendChild(holder);
   new QRCode(holder, { text: text, width: size, height: size, correctLevel: QRCode.CorrectLevel.H });
@@ -449,13 +449,12 @@ function brandQr(parent, text, size){
     try {
       var c = document.createElement("canvas"); c.width = size; c.height = size; var g = c.getContext("2d");
       g.drawImage(qc, 0, 0, size, size);
-      var box = Math.round(size * 0.26), eh = Math.round(size * 0.2), ew = Math.round(eh * em.width / em.height), cx = Math.round((size - box) / 2);
-      g.fillStyle = "#fff"; g.fillRect(cx, cx, box, box);
+      var ew = Math.round(size * 0.26), eh = Math.round(ew * em.height / em.width);
       g.drawImage(em, Math.round((size - ew) / 2), Math.round((size - eh) / 2), ew, eh);
       out.src = c.toDataURL("image/png");
     } catch (e) { /* 失敗しても素のQRのまま */ }
   };
-  em.src = "assets/emblem_shield.png";
+  em.src = "assets/jci-numazu-v2.png";
   return holder;
 }
 function showEventQr(){
@@ -471,7 +470,7 @@ function showEventQr(){
       var src = img ? (img.src || (img.toDataURL && img.toDataURL())) : "";
       if (!src) return;
       var w = openPrintWindow("<!doctype html><html lang='ja'><head><meta charset='utf-8'><title>" + escHtml(n) + "</title></head><body style='text-align:center;font-family:sans-serif;padding:40px'>"
-        + "<div style='margin-bottom:14px'><img src='" + new URL("assets/logo@2x.png", location.href).href + "' style='height:40px'></div><h1 style='font-size:28px;margin:0 0 8px'>" + escHtml(n) + "</h1><p style='font-size:18px;margin:0 0 24px'>LINEで読み取って参加申込</p><img src='" + src + "' style='width:80mm;height:80mm'>"
+        + "<div style='margin-bottom:14px'><img src='" + new URL("assets/jci-numazu-v2.png", location.href).href + "' style='height:80px'></div><h1 style='font-size:28px;margin:0 0 8px'>" + escHtml(n) + "</h1><p style='font-size:18px;margin:0 0 24px'>LINEで読み取って参加申込</p><img src='" + src + "' style='width:80mm;height:80mm'>"
         + "<p style='color:#555;margin-top:24px'>沼津青年会議所 組織拡大委員会</p></body></html>");
       if (w) setTimeout(function(){ try { w.print(); } catch (e) {} }, 400);
     };
@@ -1047,7 +1046,7 @@ function updatePreview(){
   var back = sideUrl(true);
   $("pv_back").hidden = !back;
   if (back) $("pv_back").src = back; else $("pv_back").removeAttribute("src");
-  var src = sideUrl(false) || "assets/banner.png";
+  var src = sideUrl(false) || "assets/jci-banner-v2.png";
   if (src){ $("pv_img").src = src; $("pv_img").style.display = "block"; } else { $("pv_img").style.display = "none"; }
 }
 ["a_name","a_date","a_time","a_place","a_desc","a_deadline","a_fee","a_map","a_cap"].forEach(function(id){ $(id).addEventListener("input", updatePreview); });
