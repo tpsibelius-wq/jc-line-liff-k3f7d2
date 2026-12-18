@@ -1044,7 +1044,9 @@ function updatePreview(){
   var dl = $("a_deadline").value;
   $("pv_btn").textContent = "参加する" + (dl ? "（締切" + jpDate(dl) + "）" : "");
   $("pv_map").style.display = /^https?:\/\//.test($("a_map").value.trim()) ? "block" : "none";
-  $("pv_back").hidden = !sideUrl(true);
+  var back = sideUrl(true);
+  $("pv_back").hidden = !back;
+  if (back) $("pv_back").src = back; else $("pv_back").removeAttribute("src");
   var src = sideUrl(false) || "assets/banner.png";
   if (src){ $("pv_img").src = src; $("pv_img").style.display = "block"; } else { $("pv_img").style.display = "none"; }
 }
@@ -1283,7 +1285,21 @@ function adminCopy(){
   $("a_name").focus();
 }
 
-function adminSave(mode){
+// LINE の画像メッセージ用。表裏の片方だけを選び直したときは保存済み画像も使用する。
+async function linePreview(url){
+  var img = new Image();
+  img.crossOrigin = "anonymous";
+  img.src = url;
+  await img.decode();
+  var scale = Math.min(0.8, 640 / Math.max(img.naturalWidth,img.naturalHeight));
+  var c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(img.naturalWidth * scale));
+  c.height = Math.max(1, Math.round(img.naturalHeight * scale));
+  c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+  return c.toDataURL("image/jpeg",0.8);
+}
+
+async function adminSave(mode){
   if (eventBusy()) return;
   var d = { name: $("a_name").value.trim(), date: $("a_date").value, time: $("a_time").value,
             place: $("a_place").value, desc: $("a_desc").value, deadline: $("a_deadline").value,
@@ -1306,6 +1322,18 @@ function adminSave(mode){
   var btns = ["a_save","a_test","a_savebc"];
   btns.forEach(function(id){ $(id).disabled = true; });
   say(mode === "all" ? "保存して全員に配信中…" : mode === "test" ? "保存してテスト送信中…" : "保存中…");
+  if (sideUrl(true) && (d.imageBase64 || d.backImageBase64)){
+    $("flyer_files").disabled = true;
+    try {
+      var frontUrl = sideUrl(false), backUrl = sideUrl(true);
+      d.frontPreviewBase64 = await linePreview(frontUrl);
+      d.backPreviewBase64 = await linePreview(backUrl);
+    } catch(err){
+      btns.forEach(function(id){ $(id).disabled = false; });
+      say("チラシを読み込めません。表面と裏面を選び直してください。");
+      return;
+    } finally { $("flyer_files").disabled = false; }
+  }
   api("liff_admin_save", { data: d, broadcast: mode }).then(function(st){
     btns.forEach(function(id){ $(id).disabled = false; });
     COPY_FROM = ""; loadFlyer((st.events || []).find(function(e){ return e.name === d.name; }));

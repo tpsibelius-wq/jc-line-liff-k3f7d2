@@ -9,7 +9,7 @@
 <link rel="preload" as="script" href="https://static.line-scdn.net/liff/edge/2/sdk.js">
 <title>沼津JC公式LINE</title>
 <link rel="icon" href="assets/emblem_shield.png"><link rel="apple-touch-icon" href="assets/oa_icon.png">
-<link rel="stylesheet" href="styles.css?v=202612181631">
+<link rel="stylesheet" href="styles.css?v=202612181654">
 </head>
 <body>
 <header id="hdr"><img src="assets/logo.png" alt="沼津青年会議所" class="hlogo"><span id="hdr_t">沼津JC公式LINE</span></header>
@@ -180,6 +180,7 @@
     <details open id="pv_wrap" style="margin-top:16px"><summary class="t" style="cursor:pointer">配信プレビュー</summary>
     <div id="pv" class="card" style="margin-top:8px;border:1px solid #dde3ea">
       <img id="pv_img" style="display:none;max-height:220px;object-fit:contain;background:#f3f6f9">
+      <img id="pv_back" alt="裏面" hidden style="max-height:220px;object-fit:contain;background:#f3f6f9;margin-top:8px">
       <div class="cb">
         <div class="t" id="pv_name">（イベント名）</div>
         <div class="m" id="pv_date">日時: </div>
@@ -188,7 +189,6 @@
         <div class="m" id="pv_rem" style="display:none"></div>
         <div class="m" id="pv_desc" style="white-space:pre-wrap"></div>
         <button class="join" disabled style="opacity:.85" id="pv_btn">参加する</button>
-        <button class="join" disabled style="background:#eee;color:#333" id="pv_back" hidden>裏面を見る</button>
         <button class="join" disabled style="opacity:.85;background:#eee;color:#333;display:none" id="pv_map">地図を開く</button>
       </div>
     </div>
@@ -270,7 +270,7 @@
 </div>
 <div id="dbg" style="font-size:10px;color:#999;margin-top:20px;word-break:break-all"></div>
 </div>
-<script src="config.js?v=202612181631"></script>
+<script src="config.js?v=202612181654"></script>
 <script>
 // LINEの部品の読込を待たずに、イベント一覧だけの写し（個人情報なし）を先に取りに行く
 var WORKER = (window.JC_CONFIG || {}).WORKER || "";
@@ -280,6 +280,6 @@ try {
 } catch (e) {}
 </script>
 <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
-<script src="app.js?v=202612181631"></script>
+<script src="app.js?v=202612181654"></script>
 </body>
 </html>
