@@ -241,13 +241,15 @@ document.addEventListener("input", function(ev){ autosizeTA(ev.target); });
 
 // イベントの削除（申込の記録も消える。テスト以外は「受付中」を外して残すのが基本）
 function adminDeleteEvent(){
+  if (eventBusy()) return;
   var n = $("a_ev").value; if (!n) return;
   var cur = curEvent(n); var cnt = cur ? Number(cur.count || (cur.applicants || []).length || 0) : 0;
   if (!confirm("イベント「" + n + "」を削除します。" + (cnt ? "申込 " + cnt + " 件の記録も削除されます。" : "") + "削除後は復元できません。よろしいですか？")) return;
   if (cnt && !confirm("削除を実行しますか？（開催済みのイベントは、削除せずに「受付中」のチェックを外して保存することを推奨します）")) return;
+  $("ev_del").disabled = true;
   say("削除中…");
-  api("liff_admin_delete_event", { ev: n, force: true }).then(function(st){ $("a_ev").value = ""; clearForm(); renderAdmin(st); say(st.message || "削除しました"); })
-    .catch(function(e){ say("エラー: " + e.message); });
+  api("liff_admin_delete_event", { ev: n, force: true }).then(function(st){ $("ev_del").disabled = false; $("a_ev").value = ""; clearForm(); eventDirty = false; setEventPage("list"); renderAdmin(st); say(st.message || "削除しました"); })
+    .catch(function(e){ $("ev_del").disabled = false; say("エラー: " + e.message); });
 }
 
 /* ---------- 参加者モード ---------- */
@@ -482,7 +484,6 @@ function copyText(text, what){
 
 // ---- 画面の切替（メニューの各ボタンは別々の画面として開く。タブで行き来できる） ----
 var VIEW_CUR = "";
-var INTRO_CHECKED = false;
 var KEEP_SCROLL = false;
 function showView(v){
   var changed = VIEW_CUR !== v;
@@ -495,44 +496,86 @@ function showView(v){
   KEEP_SCROLL = false;
 }
 
-// ---- 使い方ページ（初回だけ自動で開く。以後は左の「使い方」） ----
-function showIntro(force){
-  // 初めて開いたときだけ「使い方」を表示する（URL で画面が指定されているときは除く）。以後は左の「使い方」から
-  try { if (!force && localStorage.getItem("jc_intro_done")) return; } catch (e) {}
-  try { localStorage.setItem("jc_intro_done", "1"); } catch (e) {}
-  if (force || !VIEW) showView("help");
+// 一覧・編集・受付を切り替える。同じイベント内では再読込せず、入力途中の内容を維持する。
+var eventDirty = false;
+$("event_view").addEventListener("input", function(ev){
+  if ($("ev_form").contains(ev.target)) eventDirty = true;
+});
+function setEventPage(page){
+  $("event_view").dataset.page = page;
+  $("event_switch").hidden = !$("a_ev").value;
+  $("event_switch").textContent = page === "edit" ? "申込・出欠" : "編集・配信";
+  $("rename_note").hidden = !$("a_ev").value;
+  if (page !== "list") setTimeout(autosizeAll,0);
+  window.scrollTo(0,0);
 }
-
-// イベントの一覧表（行を押すと下の登録欄に読み込む）
+function rosterDraft(){
+  return $("a_msg").value.trim() || $("manual_form").querySelector("input:checked") ||
+    Array.from($("manual_form").querySelectorAll("input:not([type=checkbox]),select")).some(function(box){
+      return box.tagName === "SELECT" ? box.selectedIndex > 0 : (box.id !== "m_consent_by" && box.value.trim());
+    });
+}
+function eventBusy(){
+  if (!$("a_save").disabled && !$("m_send").disabled && !$("a_send").disabled && !$("ev_del").disabled) return false;
+  say("処理中です。完了後に操作してください。");
+  return true;
+}
+function switchEventPage(){
+  if (eventBusy()) return;
+  setEventPage($("event_view").dataset.page === "edit" ? "roster" : "edit");
+}
+function eventList(){
+  if (eventBusy()) return;
+  if ((eventDirty || rosterDraft()) && !confirm("入力中の内容を破棄して一覧に戻りますか？")) return;
+  $("a_ev").value = "";
+  clearForm();
+  eventDirty = false;
+  renderEventTable(STATE);
+  setEventPage("list");
+}
+function openEventPage(name,page){
+  $("a_ev").value = name;
+  if (name && !$("a_ev").value) return;
+  $("apl_q").value = $("a_msg").value = "";
+  $("manual_form").open = $("contact_form").open = false;
+  $("manual_form").querySelectorAll("input,select").forEach(function(box){
+    if (box.type === "checkbox") box.checked = false;
+    else if (box.tagName === "SELECT") box.selectedIndex = 0;
+    else box.value = "";
+  });
+  $("ev_qr").style.display = "none";
+  $("a_more").open = false;
+  $("import_box").open = true;
+  setEventPage(page);
+  adminLoad();
+  $("schedule_box").open = !!$("a_sched").value;
+  eventDirty = false;
+}
 function renderEventTable(st){
-  var box = $("ev_table"); if (!box) return; box.innerHTML = "";
-  var cur = $("a_ev").value; var ee = $("ev_editing"); if (ee) ee.textContent = cur ? "編集中: " + cur : "新規作成";
+  var box = $("ev_table"); box.innerHTML = "";
   var evs = sortedEvents(visibleEvents(st));
-  if (!evs.length){ box.appendChild(el("div", "hint", "イベントは登録されていません。下の欄で作成できます")); return; }
-  var wide = window.innerWidth >= 900;
-  var state = function(e){ return (e.past || !e.active) ? "終了" : (e.open ? "受付中" : "受付終了"); };
-  var bc = function(e){ return e.broadcastAt ? "済 " + e.broadcastAt : (e.scheduleAt ? "予約 " + e.scheduleAt.replace("T", " ") : "未"); };
-  if (wide){
-    var t = document.createElement("table"); t.className = "roster";
-    var tr = document.createElement("tr");
-    ["開催日", "イベント", "状態", "申込／定員", "配信", "御礼", ""].forEach(function(h){ var th = document.createElement("th"); th.textContent = h; tr.appendChild(th); });
-    var th_ = document.createElement("thead"); th_.appendChild(tr); t.appendChild(th_);
-    var tb = document.createElement("tbody");
-    evs.forEach(function(e){
-      var r = document.createElement("tr"); r.className = "row"; r.onclick = function(){ $("a_ev").value = e.name; adminLoad(); };
-      [e.date || "", e.name, state(e), e.count + (e.cap ? "／" + e.cap : ""), bc(e), e.thanksSent || (e.thanksAuto ? "自動" : "しない"), "編集 ›"].forEach(function(v){ var td = document.createElement("td"); td.textContent = v; r.appendChild(td); });
-      tb.appendChild(r);
+  if (!evs.length){ box.appendChild(el("p","hint","表示するイベントはありません。")); return; }
+  evs.forEach(function(e){
+    var card = el("article","event-row");
+    var info = el("div","event-info");
+    var open = !e.past && e.active && e.open;
+    var status = e.past || !e.active ? "終了" : open ? "受付中" : "受付終了";
+    info.appendChild(el("span",open ? "chip ok" : "chip ng",status));
+    info.appendChild(el("span","event-day",e.date || "日程未定"));
+    info.appendChild(el("h3","",e.name));
+    var delivery = e.scheduleAt ? "配信予約 " + e.scheduleAt.replace("T"," ") : e.broadcastAt ? "配信済" : "未配信";
+    info.appendChild(el("div","hint","申込 "+(e.people || e.count || 0)+"名"+(e.cap ? " / 定員 "+e.cap+"名" : "")+"　"+delivery));
+    card.appendChild(info);
+    var actions = el("div","event-actions");
+    [["roster","申込・出欠"],["edit","編集・配信"]].forEach(function(item){
+      var b = el("button",item[0] === "roster" ? "primary-action" : "b_sub",item[1]);
+      b.type = "button";
+      b.onclick = function(){ openEventPage(e.name,item[0]); };
+      actions.appendChild(b);
     });
-    t.appendChild(tb); box.appendChild(t);
-  } else {
-    evs.forEach(function(e){
-      var row = el("div", "apl"); row.style.cursor = "pointer"; row.onclick = function(){ $("a_ev").value = e.name; adminLoad(); };
-      var nm = el("div", "nm", e.name);
-      nm.appendChild(el("small", "", (e.date || "") + " ／ " + state(e) + " ／ 申込 " + e.count + (e.cap ? "／" + e.cap : "") + " ／ 配信 " + bc(e)));
-      row.appendChild(nm); row.appendChild(el("span", "", "›"));
-      box.appendChild(row);
-    });
-  }
+    card.appendChild(actions);
+    box.appendChild(card);
+  });
 }
 
 // 開催から3か月より前のイベントは一覧から隠す（チェックで表示）
@@ -734,7 +777,7 @@ window.addEventListener("resize", function(){ placePreview(); });
 function placePreview(){
   var pv = $("pv_wrap"), right = $("ev_right"), form = $("ev_form"); if (!pv || !right || !form) return;
   if (window.innerWidth >= 900){ if (pv.parentNode !== right) right.insertBefore(pv, right.firstChild); pv.style.marginTop = "0"; }
-  else if (pv.parentNode !== form){ form.insertBefore(pv, $("a_save")); pv.style.marginTop = "16px"; }
+  else if (pv.parentNode !== form){ form.insertBefore(pv, $("schedule_note")); pv.style.marginTop = "16px"; }
 }
 
 // PCで開きっぱなしでも最新に: 5分ごと（タブが見えているときだけ）。文面の編集中は次の機会に
@@ -961,7 +1004,7 @@ function renderAdmin(st){
   }
   document.body.classList.add("admin");
   document.title = "管理画面 - 沼津JC公式LINE";
-  if (!INTRO_CHECKED){ INTRO_CHECKED = true; showIntro(false); }
+
   $("user_ui").style.display = "none";
   $("admin_ui").classList.add("shown");
   showDbg("admin panel rendered");
@@ -977,7 +1020,13 @@ function renderAdmin(st){
     o.textContent = (state === "終了" ? "（終了）" : "") + e.name + "（申込" + e.count + (e.cap ? "/" + e.cap : "") + "・" + state + extra + "）";
     s.appendChild(o);
   });
+  if (cur && !Array.from(s.options).some(function(o){ return o.value === cur; }) && curEvent(cur)){
+    s.add(new Option(cur,cur));
+  }
   if (cur) s.value = cur;
+  if (cur && !s.value){ setEventPage("list"); say("対象のイベントが見つかりません。一覧を確認してください。"); }
+  $("event_switch").hidden = !s.value;
+  $("rename_note").hidden = !s.value;
   fillSelect("m_kikkake", st.keiroList || [], "");
   fillDatalist((st.admins || []).map(function(a){ return a.name; }).filter(function(n){ return n && n !== "（表示名不明）"; }));
   var q = st.quota || {};
@@ -1013,11 +1062,11 @@ function renderApplicants(){
   var panel = $("apl_panel");
   if (!e){ panel.style.display = "none"; return; }
   panel.style.display = "block";
-  $("apl_title").textContent = "申込者一覧（" + e.name + "・" + e.count + "件・" + (e.people || e.count) + "名）";
+  $("apl_title").textContent = e.name;
   var list = $("apl_list"); list.innerHTML = "";
   var cnt = { att: 0, abs: 0, cxl: 0, none: 0 };
   e.applicants.forEach(function(a){ if (a.taio === "参加") cnt.att++; else if (a.taio === "欠席") cnt.abs++; else if (a.taio === "キャンセル") cnt.cxl++; else cnt.none++; });
-  $("apl_stats").textContent = "参加 " + cnt.att + "・欠席 " + cnt.abs + "・未記録 " + cnt.none + (cnt.cxl ? "・キャンセル " + cnt.cxl : "");
+  $("apl_stats").textContent = "申込 " + e.count + "件（" + (e.people || e.count) + "名）　参加 " + cnt.att + "・欠席 " + cnt.abs + "・未記録 " + cnt.none + (cnt.cxl ? "・キャンセル " + cnt.cxl : "");
   if (!e.applicants.length){ list.appendChild(el("div", "hint", "申込はありません")); return; }
   var q = ($("apl_q").value || "").trim().toLowerCase();
   var shown = e.applicants.filter(function(a){ return !q || (a.name + " " + (a.company || "")).toLowerCase().indexOf(q) >= 0; });
@@ -1115,7 +1164,7 @@ function adminLoad(){
   var n = $("a_ev").value;
   clearForm();
   $("ev_copy").style.display = n ? "inline-block" : "none";
-  $("ev_editing").textContent = n ? "編集中: " + n + "（保存すると上書き）" : "新規作成";
+  $("ev_editing").textContent = n ? n : "新規登録";
   var evd2 = $("ev_del"); if (evd2) evd2.style.display = n ? "inline-block" : "none";
   if (!n){ renderApplicants(); updatePreview(); return; }
   var e = curEvent(n);
@@ -1127,7 +1176,7 @@ function adminLoad(){
   if (e.img){ $("a_prev").src = e.img; $("a_prev").style.display = "block"; }
   renderApplicants();
   updatePreview();
-  say("イベント編集中" + (e.broadcastAt ? "／配信済 " + e.broadcastAt : ""));
+
 }
 
 // 複製: 読込中のイベントを元に新規作成（日付・締切・予約・配信情報は空にする。画像は引き継ぐ）
@@ -1135,6 +1184,10 @@ function adminCopy(){
   var n = $("a_ev").value;
   var e = curEvent(n);
   if (!e) return;
+  if (eventBusy()) return;
+  if ((eventDirty || rosterDraft()) && !confirm("入力中の変更を破棄し、保存済みの内容を複製しますか？")) return;
+  eventDirty = true;
+  $("event_switch").hidden = $("rename_note").hidden = true;
   COPY_FROM = e.name;
   $("a_ev").value = "";
   $("ev_copy").style.display = "none";
@@ -1152,6 +1205,7 @@ function adminCopy(){
 }
 
 function adminSave(mode){
+  if (eventBusy()) return;
   var d = { name: $("a_name").value.trim(), date: $("a_date").value, time: $("a_time").value,
             place: $("a_place").value, desc: $("a_desc").value, deadline: $("a_deadline").value,
             cap: $("a_cap").value, fee: $("a_fee").value.trim(), mapUrl: $("a_map").value.trim(),
@@ -1174,7 +1228,12 @@ function adminSave(mode){
   api("liff_admin_save", { data: d, broadcast: mode }).then(function(st){
     btns.forEach(function(id){ $(id).disabled = false; });
     A_IMG = ""; A_RATIO = ""; COPY_FROM = ""; $("a_rmimg").checked = false;
-    $("a_ev").value = d.name;
+    if ((st.events || []).some(function(e){ return e.name === d.name; })){
+      if (!Array.from($("a_ev").options).some(function(o){ return o.value === d.name; })) $("a_ev").add(new Option(d.name,d.name));
+      $("a_ev").value = d.name;
+      $("ev_editing").textContent = d.name;
+    }
+    eventDirty = false;
     renderAdmin(st);
     $("ev_copy").style.display = "inline-block";
     window.scrollTo({ top: 0, behavior: "smooth" });

@@ -124,3 +124,51 @@ a.sheet{font-size:13px;color:var(--navy)}
   table.roster th{position:sticky;top:0;z-index:1}
 }
 #ev_form > div > button{white-space:nowrap}
+#admin_ui .tab{color:var(--navy);font-size:14px}
+#admin_ui .tab.on,.primary-action,.guide-home details button{background:var(--navy);color:white}
+.bar,.event-actions{display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap}
+.bar h2{font-size:18px;margin:0;color:var(--navy)}
+.bar a{font-size:13px;color:var(--navy)}
+#event_view .bar .b_sub,.event-actions .b_sub{margin:0;background:#eaf2fb;font-size:14px;min-height:42px}
+#event_view .primary-action{min-height:42px;font-size:14px}
+#event_list,#event_nav,.guide-home,#event_view[data-page="roster"] #ev_right{grid-column:1/-1}
+#event_view:not([data-page="list"]) #event_list,
+#event_view[data-page="list"] #event_nav,
+#event_view[data-page="list"] #ev_right,
+#event_view:not([data-page="edit"]) #ev_form,
+#event_view:not([data-page="edit"]) #pv_wrap,
+#event_view:not([data-page="roster"]) #apl_panel{display:none!important}
+#event_nav{margin-bottom:10px}
+#ev_editing,.event-info h3{overflow-wrap:anywhere}
+#new_event{margin:14px 0 4px;width:100%}
+.event-row{border-bottom:1px solid #dce4ee;padding:16px 0}
+.event-info h3{font-size:17px;margin:5px 0;color:#142e52}
+.event-day{color:#395470;font-size:14px}
+.event-actions{margin-top:12px}
+.event-actions button{flex:1}
+#event_list label{margin-top:14px}
+.guide-home{width:100%;max-width:780px}
+.guide-home h3,.form-title{font-size:15px;color:var(--navy);margin:18px 0 8px}
+.form-title{border-left:4px solid var(--blue);padding-left:9px}
+.guide-home details{background:white;border:1px solid #dde6ef;border-radius:10px;padding:0 14px;margin:7px 0}
+.guide-home summary,#manual_form>summary,#contact_form>summary,#schedule_box>summary,#import_box>summary{display:flex;align-items:center;justify-content:space-between;cursor:pointer;font-size:15px;font-weight:bold;color:var(--navy);padding:12px 0;list-style:none}
+.guide-home summary::-webkit-details-marker,#event_view details:is(#manual_form,#contact_form,#schedule_box,#import_box)>summary::-webkit-details-marker{display:none}
+.guide-home summary::after,#event_view details:is(#manual_form,#contact_form,#schedule_box,#import_box)>summary::after{content:"＋";font-size:17px}
+.guide-home details[open]>summary::after,#event_view details:is(#manual_form,#contact_form,#schedule_box,#import_box)[open]>summary::after{content:"−"}
+.guide-home details[open]{padding-bottom:12px;border-color:#9cb9d8}
+.guide-home ol,.guide-home ul{font-size:14px;line-height:1.6}
+.guide-home li{margin-bottom:8px}
+.guide-home details button{width:100%;margin-top:4px}
+#import_box{padding:0 12px}
+#import_box[open]{padding-bottom:12px}
+#schedule_box{margin:8px 0}
+#a_sched{min-width:0}
+#manual_form,#contact_form{padding:0 12px}
+#manual_form[open],#contact_form[open]{padding-bottom:12px}
+@media(min-width:900px){
+  #new_event{width:auto}
+  .event-row{display:flex;align-items:center;justify-content:space-between;gap:16px}
+  .event-actions{margin:0;flex-wrap:nowrap;flex-shrink:0}
+  .event-actions button{white-space:nowrap}
+  #event_view[data-page="roster"] #ev_right{max-width:880px;width:100%}
+}

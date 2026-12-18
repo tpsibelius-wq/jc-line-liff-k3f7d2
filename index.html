@@ -9,7 +9,7 @@
 <link rel="preload" as="script" href="https://static.line-scdn.net/liff/edge/2/sdk.js">
 <title>沼津JC公式LINE</title>
 <link rel="icon" href="assets/emblem_shield.png"><link rel="apple-touch-icon" href="assets/oa_icon.png">
-<link rel="stylesheet" href="styles.css?v=202612181102">
+<link rel="stylesheet" href="styles.css?v=202612181132">
 </head>
 <body>
 <header id="hdr"><img src="assets/logo.png" alt="沼津青年会議所" class="hlogo"><span id="hdr_t">沼津JC公式LINE</span></header>
@@ -73,51 +73,32 @@
     <button type="button" class="tab" data-v="help" onclick="showView('help')">使い方</button>
   </div>
   <section class="vw guide" data-v="help">
-  <h2 id="sec_help">使い方</h2>
-  <div class="hint">印刷用　<a href="card.html" target="_blank" rel="noopener">運用カード</a></div>
-
-  <div class="panel">
-    <h3>1. イベントの登録・配信・受付</h3>
-    <ol>
-      <li>開催の2〜3週間前に「イベント」で「＋ 新規登録」を選択し、開催情報を入力</li>
-      <li>案内文を利用する場合は「案内文の取り込み」に全文を貼り付け、「空欄に反映」を選択。日時・会場・締切と本文を確認</li>
-      <li>「保存・テスト送信（自分宛）」で自分のLINEに届いた案内を確認</li>
-      <li>即時配信は「保存・全員に今すぐ配信」を選択。予約配信は「予約配信日時」を指定して「保存・配信予約」を選択</li>
-      <li>締切案内は「詳細設定」で指定。配信先は友だち全員</li>
-      <li>開催前日に申込者へ自動通知。参加者への御礼は「詳細設定」で指定</li>
-      <li>会場掲示用のQRコードは申込者一覧の「申込QRを表示」から印刷</li>
-      <li>受付時に申込者一覧で氏名を検索し、出欠を「参加」に変更</li>
-      <li>電話・当日申込は申込者一覧の「代理申込」で登録</li>
-    </ol>
-    <button type="button" class="b_sub" onclick="showView('event')">イベント管理へ</button>
-  </div>
-
-  <div class="panel">
-    <h3>2. 通知・入会相談</h3>
-      <ol>
-        <li>9時台の「毎朝のまとめ」で当日の予定と前日の記録を確認。該当のない日は通知なし</li>
-        <li>【重要】通知は受信時に確認。通知の有無にかかわらず、毎日1回、LINE公式アカウントのチャットで未返信を確認</li>
-        <li>「話を聞いてみたい」は当日中にチャットで返信。返信状況はチャットで確認（管理画面では確認・返信不可）</li>
-        <li>同じ人から6時間以内に届いた2回目以降の相談は【重要】通知なし。受信件数は翌朝のまとめに記載</li>
-        <li>その他のメッセージもチャットで返信。受信件数は翌朝のまとめに記載</li>
-        <li>個人の通知設定は「文面・設定」の「管理者」で変更</li>
-        <li>グループ通知は公式LINEを招待し、管理者が「ここに通知」と送信。停止は「通知解除」</li>
-      </ol>
-  </div>
-
-  <div class="panel">
-    <h3>3. 管理者の追加と交代</h3>
-    <ul>
-      <li>「文面・設定」の「管理者を招待」で6桁のコードを発行（24時間有効・1回限り）</li>
-      <li>新しい管理者は公式LINEに「管理者登録 123456」と送信。123456は発行したコードに置き換える</li>
-      <li>交代時は後任の登録後、前任が「自分の管理者登録を解除」を選択</li>
-      <li>管理者が1人の場合は解除不可</li>
-    </ul>
-    <button type="button" class="b_sub" onclick="showView('texts')">文面・設定へ</button>
-  </div>
-
-  <details class="panel" id="help_more">
-    <summary class="t" style="cursor:pointer">その他（データ管理・PC操作・トラブル対応）</summary>
+  <div class="guide-home">
+    <div class="bar"><h2 id="sec_help">使い方</h2><a href="card.html" target="_blank" rel="noopener">印刷用の運用カード</a></div>
+    <h3>イベント</h3>
+    <details name="guide"><summary>新しいイベントを登録する</summary>
+      <ol><li>「イベント」で「＋ 新規登録」を選択。</li><li>案内文を貼り付けて「空欄に反映」。日時・会場・締切を確認。</li><li>すぐに配信しない場合は、予約日時を空欄にして「保存」。</li></ol><button type="button" onclick="showView('event')">イベントへ</button>
+    </details>
+    <details name="guide"><summary>テスト送信・全員配信</summary>
+      <ol><li>一覧で「編集・配信」を選択。</li><li>予約日時を空欄にし、「保存・テスト送信（自分宛）」でLINEの表示を確認。</li><li>「保存・全員に今すぐ配信」で即時配信。予約する場合は日時を指定し「保存・配信予約」。</li><li>予約日時があると、テスト送信でも全員配信が予約されます。</li></ol><button type="button" onclick="showView('event')">イベントへ</button>
+    </details>
+    <details name="guide"><summary>申込者の確認・当日の受付</summary>
+      <ol><li>一覧から「申込・出欠」を選択。</li><li>会場掲示用のQRコードは申込者一覧の「申込QRを表示」から印刷</li><li>受付時に申込者一覧で氏名を検索し、出欠を「参加」に変更</li><li>電話・当日申込は申込者一覧の「代理申込」で登録</li></ol><button type="button" onclick="showView('event')">イベントへ</button>
+    </details>
+    <details name="guide"><summary>締切案内・御礼の設定</summary>
+      <ol><li>締切案内は「詳細設定」で指定。配信先は友だち全員</li><li>開催前日に申込者へ自動通知。参加者への御礼は「詳細設定」で指定</li></ol><button type="button" onclick="showView('event')">イベントへ</button>
+    </details>
+    <h3>日常業務</h3>
+    <details name="guide"><summary>入会相談・未返信の確認</summary>
+      <ol><li>【重要】通知は受信時に確認。通知の有無にかかわらず、毎日1回、LINE公式アカウントのチャットで未返信を確認</li><li>「話を聞いてみたい」は当日中にチャットで返信。返信状況はチャットで確認（管理画面では確認・返信不可）</li><li>同じ人から6時間以内に届いた2回目以降の相談は【重要】通知なし。受信件数は翌朝のまとめに記載</li><li>その他のメッセージもチャットで返信。受信件数は翌朝のまとめに記載</li></ol>
+    </details>
+    <details name="guide"><summary>毎朝のまとめ・通知設定</summary>
+      <ol><li>9時台の「毎朝のまとめ」で当日の予定と前日の記録を確認。該当のない日は通知なし</li><li>個人の通知設定は「文面・設定」の「管理者」で変更</li><li>グループ通知は公式LINEを招待し、管理者が「ここに通知」と送信。停止は「通知解除」</li></ol><button type="button" onclick="showView('texts')">文面・設定へ</button>
+    </details>
+    <details name="guide"><summary>管理者の追加・交代</summary>
+      <ol><li>「文面・設定」の「管理者を招待」で6桁のコードを発行（24時間有効・1回限り）</li><li>新しい管理者は公式LINEに「管理者登録 123456」と送信。123456は発行したコードに置き換える</li><li>交代時は後任の登録後、前任が「自分の管理者登録を解除」を選択</li><li>管理者が1人の場合は解除不可</li></ol><button type="button" onclick="showView('texts')">文面・設定へ</button>
+    </details>
+    <details id="help_more" name="guide"><summary>その他（PC・データ管理・トラブル）</summary>
     <h3 style="margin-top:10px">データ管理</h3>
     <ul>
       <li>テストや誤登録のイベント: 一覧で選択して「イベントを削除」を押す（申込の記録も削除される）</li>
@@ -136,45 +117,50 @@
       <li>役員交代のときの手順は「引継ぎパッケージ」に記載している（保管場所は保守担当に確認する）</li>
     </ul>
   </details>
+  </div>
   </section>
-  <section class="vw" data-v="event">
-  <h2 id="sec_event">イベント登録・配信 <button type="button" onclick="refreshAdmin()" style="font-size:12px;padding:4px 8px;margin-left:8px">最新に更新</button></h2>
-  <div class="hint">シートの変更は通常10分以内に反映されます。すぐに確認する場合は「最新に更新」を選択してください。</div>
-  <div class="panel" id="ev_form">
-    <div class="t">イベント一覧</div>
+
+  <section class="vw" data-v="event" id="event_view" data-page="list">
+  <div id="event_list" class="panel">
+    <div class="bar"><h2 id="sec_event">イベント一覧</h2><button type="button" class="b_sub" onclick="refreshAdmin()">最新に更新</button></div>
+    <button type="button" class="primary-action" id="new_event" onclick="openEventPage('','edit')">＋ 新規登録</button>
     <div id="ev_table"></div>
-    <div style="display:flex;flex-wrap:wrap;gap:6px;justify-content:space-between;align-items:center;margin:8px 0">
-      <button type="button" onclick="$('a_ev').value=''; adminLoad(); $('import_box').scrollIntoView({behavior:'smooth'});" style="background:var(--blue);color:#fff;font-size:13px;padding:8px 12px">＋ 新規登録</button>
-      <span id="ev_editing" class="hint"></span>
+    <label style="font-weight:normal"><input type="checkbox" id="a_showold" style="width:auto" onchange="renderAdmin(STATE)"> 過去のイベントも表示</label>
+  </div>
+  <div class="bar" id="event_nav">
+    <button type="button" class="b_sub" onclick="eventList()">‹ 一覧に戻る</button>
+    <button type="button" class="b_sub" id="event_switch" onclick="switchEventPage()">申込・出欠</button>
+  </div>
+  <div class="panel" id="ev_form">
+    <div class="bar">
+      <strong id="ev_editing">新規登録</strong>
       <button type="button" id="ev_copy" class="b_sub" style="display:none;font-size:12px;padding:6px 10px;min-height:30px" onclick="adminCopy()">複製</button>
       <button type="button" id="ev_del" class="b_abs" style="display:none;font-size:12px;padding:6px 10px;min-height:30px" onclick="adminDeleteEvent()">イベントを削除</button>
     </div>
     <select id="a_ev" onchange="adminLoad()" style="display:none"><option value="">（新規作成）</option></select>
     <div id="ev_status" class="hint" style="display:none"></div>
-    <label style="font-weight:normal"><input type="checkbox" id="a_showold" style="width:auto" onchange="renderAdmin(STATE)"> 過去のイベントも表示</label>
-    <div id="import_box">
-      <label for="import_text">案内文の取り込み</label>
-      <div class="hint">案内文を貼り付けてください。日時・会場・参加費は1項目ずつ改行してください。</div>
-      <textarea id="import_text" rows="5" placeholder="第13回 異業種交流会&#10;日時：2027年1月15日（金）19:00〜21:00&#10;会場：沼津駅前ホール&#10;会費：5,000円&#10;初めての方もお気軽にご参加ください。"></textarea>
+
+    <details id="import_box" open><summary>案内文から入力</summary>
+      <div class="hint">案内文を貼り付けて「空欄に反映」を押してください。</div>
+      <textarea aria-label="案内文の取り込み" id="import_text" rows="5" placeholder="第13回 異業種交流会&#10;日時：2027年1月15日（金）19:00〜21:00&#10;会場：沼津駅前ホール&#10;会費：5,000円&#10;初めての方もお気軽にご参加ください。"></textarea>
       <button type="button" id="import_apply" onclick="importEvent()">空欄に反映</button>
-      <div class="hint">入力済みの項目は変更しません。保存・配信は別操作です。</div>
+      <div class="hint">入力済みの項目は変更しません。</div>
       <div id="import_note" role="status"></div>
-    </div>
+    </details>
+    <h3 class="form-title">基本情報</h3>
     <label>イベント名 ※必須</label><input id="a_name">
-    <div class="hint">名称の変更は既存の申込にも反映されます。</div>
+    <div id="rename_note" class="hint" hidden>名称の変更は既存の申込にも反映されます。</div>
     <label>開催日</label><input id="a_date" type="date">
     <label>開催時間</label><input id="a_time" placeholder="19:00〜21:00">
     <label>会場</label><input id="a_place">
     <label>案内文</label><textarea id="a_desc"></textarea>
+    <h3 class="form-title">申込受付</h3>
     <label>申込締切日</label><input id="a_deadline" type="date">
-    <div class="hint">開催日を選択すると、未入力の場合は開催2日前を設定します。案内文の取り込み時は記載の締切日を使用します。締切なしの場合は空欄にしてください。</div>
+    <div class="hint">空欄は締切なし。開催日を手入力すると、空欄に開催2日前を設定します。</div>
     <label>定員</label><input id="a_cap" type="number" min="1">
     <div class="hint">未入力の場合は制限なし</div>
     <label>参加費（任意）</label><input id="a_fee" placeholder="3,000円（当日現金）">
     <label>地図URL（任意）</label><input id="a_map" placeholder="https://maps.app.goo.gl/..."><div class="hint">Googleマップの共有リンクを入力してください。</div>
-    <label>予約配信日時</label>
-    <div style="display:flex;gap:6px"><input id="a_sched" type="datetime-local" style="flex:1"><button type="button" class="b_clr" onclick="document.getElementById('a_sched').value=''; updateScheduleLabels();" style="white-space:nowrap">日時をクリア</button></div>
-    <div class="hint">日時を指定して保存すると、指定時刻以降の定期処理（10分ごと）で友だち全員に配信します。即時配信すると予約は解除されます。</div>
     <label style="font-weight:normal"><input type="checkbox" id="a_active" checked style="width:auto"> 受付中</label>
     <div class="hint">チェックを外すと、案内と申込画面に表示されません</div>
     <details id="a_more" style="margin-top:10px"><summary style="font-size:13px;color:var(--navy);padding:6px 0">詳細設定（自動送信・画像削除）</summary>
@@ -186,6 +172,11 @@
     <div class="hint">画像は配信用に自動縮小されます。</div>
     <img id="a_prev">
 
+    <h3 class="form-title">保存・配信</h3>
+    <details id="schedule_box"><summary>予約配信日時</summary>
+    <div style="display:flex;gap:6px"><input id="a_sched" type="datetime-local" style="flex:1"><button type="button" class="b_clr" onclick="document.getElementById('a_sched').value=''; updateScheduleLabels();" style="white-space:nowrap">日時をクリア</button></div>
+    <div class="hint">指定時刻以降、10分ごとの処理で全員に配信します。</div>
+    </details>
     <details open id="pv_wrap" style="margin-top:16px"><summary class="t" style="cursor:pointer">配信プレビュー</summary>
     <div id="pv" class="card" style="margin-top:8px;border:1px solid #dde3ea">
       <img id="pv_img" style="display:none;max-height:220px;object-fit:contain;background:#f3f6f9">
@@ -218,8 +209,7 @@
     <div class="hint">来場者は「参加」に変更してください。御礼の自動送信が有効な場合、翌朝に送信します。</div>
     <div id="apl_list"></div>
 
-    <div class="sub">
-      <div class="t" style="font-size:14px">代理申込（電話・口頭・当日受付）</div>
+    <details class="sub" id="manual_form"><summary>代理申込</summary>
       <label>氏名 ※必須</label><input id="m_name">
       <label>連絡先</label><input id="m_contact">
       <label>同伴人数</label><select id="m_dohan_count"><option value="0">0名</option><option value="1">1名</option><option value="2">2名</option><option value="3">3名</option><option value="4">4名</option><option value="5">5名</option></select>
@@ -235,10 +225,9 @@
       <label style="display:block;margin-top:6px"><input type="checkbox" id="m_force"> 定員超過・受付終了後の申込を例外受付として登録</label>
       <button type="button" id="m_send" onclick="adminAddApply()" style="background:var(--blue);color:#fff;width:100%;margin-top:8px">代理申込を登録</button>
       <p>通信エラー時は画面を閉じずに再送してください。画面を開き直した場合は、重複登録を防ぐため、申込者一覧を確認してから再入力してください。</p>
-    </div>
+    </details>
 
-    <div class="sub">
-      <div class="t" style="font-size:14px">申込者への連絡</div>
+    <details class="sub" id="contact_form"><summary>申込者への連絡</summary>
       <div class="hint">送信先はLINE申込者のみです。キャンセル・欠席者は除きます。本文の先頭に【イベント名】が付きます。定型文は編集できます。</div>
       <div>
         <button type="button" class="b_sub" onclick="insertTpl('thanks')">御礼</button>
@@ -248,7 +237,7 @@
       </div>
       <textarea id="a_msg" placeholder="本文を入力（定型文ボタンで挿入できます）"></textarea>
       <button id="a_send" onclick="adminMessage()" style="background:var(--blue);color:#fff;width:100%;margin-top:8px">申込者に送信</button>
-    </div>
+    </details>
   </div>
   </div>
   </section>
@@ -280,7 +269,7 @@
 </div>
 <div id="dbg" style="font-size:10px;color:#999;margin-top:20px;word-break:break-all"></div>
 </div>
-<script src="config.js?v=202612181102"></script>
+<script src="config.js?v=202612181132"></script>
 <script>
 // LINEの部品の読込を待たずに、イベント一覧だけの写し（個人情報なし）を先に取りに行く
 var WORKER = (window.JC_CONFIG || {}).WORKER || "";
@@ -290,6 +279,6 @@ try {
 } catch (e) {}
 </script>
 <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
-<script src="app.js?v=202612181102"></script>
+<script src="app.js?v=202612181132"></script>
 </body>
 </html>
