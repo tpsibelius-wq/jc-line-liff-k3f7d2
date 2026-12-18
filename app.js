@@ -312,7 +312,7 @@ function render(st){
     if (e.fee) b.appendChild(el("div", "m", "参加費: " + e.fee));
     b.appendChild(el("div", "m", e.desc));
     if (e.mapUrl){ var a = el("a", "mapbtn", "地図を開く"); a.href = e.mapUrl; a.target = "_blank"; a.rel = "noopener"; b.appendChild(a); }
-    if (e.open){ var shb = el("a", "mapbtn", "友だちに知らせる"); shb.href = "#"; if (e.mapUrl) shb.style.marginLeft = "14px"; shb.onclick = function(ev){ ev.preventDefault(); shareEvent(e); }; b.appendChild(shb); }
+    if (e.open){ var shb = el("a", "mapbtn", "友だちを誘う"); shb.href = "#"; if (e.mapUrl) shb.style.marginLeft = "14px"; shb.onclick = function(ev){ ev.preventDefault(); shareEvent(e); }; b.appendChild(shb); }
     if (e.applied){
       b.appendChild(el("span", "chip ok", "申込済み"));
       if (e.calUrl){ var ca = el("a", "mapbtn", "カレンダーに追加"); ca.href = e.calUrl; ca.target = "_blank"; ca.rel = "noopener"; b.appendChild(ca); }
