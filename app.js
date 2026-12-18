@@ -269,6 +269,31 @@ function shareEvent(e){
   else window.open("https://line.me/R/share?text=" + encodeURIComponent(text), "_blank");
 }
 
+function addFlyer(card,e){
+  var strip = el("div","flyer-scroll"), tabs = el("div","flyer-tabs");
+  [e.img,e.backImg].forEach(function(url,i){
+    if (!url) return;
+    var link = el("a"), im = el("img"), label = i ? "裏面" : "表面";
+    link.href = url; link.target = "_blank"; link.rel = "noopener";
+    im.alt = e.name+" チラシ"+label; im.loading = "lazy"; im.decoding = "async";
+    if (!i && e.ratio) im.style.aspectRatio = e.ratio.replace(":", " / ");
+    im.src = url; link.appendChild(im); strip.appendChild(link);
+    if (e.backImg){
+      var btn = el("button","",label);
+      btn.setAttribute("aria-pressed",String(!i));
+      btn.onclick = function(){ strip.scrollTo({left:i*strip.clientWidth,behavior:"smooth"}); };
+      tabs.appendChild(btn);
+    }
+  });
+  if (e.backImg) strip.onscroll = function(){
+    var back = strip.scrollLeft > strip.clientWidth/2;
+    tabs.children[0].setAttribute("aria-pressed",String(!back));
+    tabs.children[1].setAttribute("aria-pressed",String(back));
+  };
+  tabs.appendChild(el("span","","タップで拡大"));
+  card.appendChild(strip); card.appendChild(tabs);
+}
+
 function render(st){
   STATE = st;
   $("user_ui").style.display = "block";
@@ -279,7 +304,7 @@ function render(st){
   if (!st.events.length) ev.appendChild(el("div", "hist", "現在、申込受付中のイベントはありません。"));
   st.events.forEach(function(e){
     var c = el("div", "card");
-    if (e.img){ var im = document.createElement("img"); im.loading = "lazy"; im.decoding = "async"; if (e.ratio) im.style.aspectRatio = e.ratio.replace(":", " / "); im.src = e.img; c.appendChild(im); }
+    if (e.img) addFlyer(c,e);
     var b = el("div", "cb");
     b.appendChild(el("div", "t", e.name));
     b.appendChild(el("div", "m", "日時: " + e.date + " " + e.time));
@@ -502,6 +527,7 @@ function rosterDraft(){
     });
 }
 function eventBusy(){
+  if (flyerBusy){ say("画像の読み込み中です。完了後に操作してください。"); return true; }
   if (!$("a_save").disabled && !$("m_send").disabled && !$("a_send").disabled && !$("ev_del").disabled) return false;
   say("処理中です。完了後に操作してください。");
   return true;
@@ -784,29 +810,97 @@ function closeLiff(){
 
 /* ---------- 管理者モード ---------- */
 
-$("a_img").addEventListener("change", function(ev){
-  var f = ev.target.files[0];
-  if (!f) return;
-  var r = new FileReader();
-  r.onload = function(){
-    var im = new Image();
-    im.onload = function(){
-      var w = Math.min(1200, im.width);
-      var h = Math.round(im.height * w / im.width);
+var flyerBusy = false, backImage = "";
+function setSide(back, url){
+  var img = $(back ? "a_backprev" : "a_prev");
+  var remove = $(back ? "a_rmback" : "a_rmimg");
+  if (url) img.src = url; else img.removeAttribute("src");
+  img.hidden = !url;
+  remove.parentElement.hidden = !url;
+  remove.checked = false;
+}
+function loadFlyer(e){
+  A_IMG = A_RATIO = backImage = "";
+  setSide(false, e && e.img);
+  setSide(true, e && e.backImg);
+  $("flyer_status").textContent = "";
+}
+function sideUrl(back){
+  var img = $(back ? "a_backprev" : "a_prev");
+  return img.hidden || $(back ? "a_rmback" : "a_rmimg").checked ? "" : img.src;
+}
+function jpeg(canvas){
+  for (var quality of [0.9,0.8,0.68]){
+    var url = canvas.toDataURL("image/jpeg",quality);
+    if (url.startsWith("data:image/jpeg;") && url.length < 2796100) return url;
+  }
+  throw new Error("画像を縮小してから選択してください。");
+}
+async function readPicture(file){
+  var im = new Image(), src = URL.createObjectURL(file);
+  try {
+    im.src = src;
+    await im.decode();
+    var scale = Math.min(1,1400/im.width,2200/im.height);
+    var c = document.createElement("canvas");
+    c.width = Math.max(1,Math.round(im.width*scale));
+    c.height = Math.max(1,Math.round(im.height*scale));
+    var ctx = c.getContext("2d");
+    ctx.fillStyle = "#fff"; ctx.fillRect(0,0,c.width,c.height);
+    ctx.drawImage(im,0,0,c.width,c.height);
+    return { url:jpeg(c), ratio:c.width+":"+c.height };
+  } finally { URL.revokeObjectURL(src); }
+}
+async function readFlyerPdf(file){
+  var root = new URL("assets/pdfjs-6.5.438/",document.baseURI).href;
+  var lib = await import(root+"pdf.min.mjs");
+  lib.GlobalWorkerOptions.workerSrc = root+"pdf.worker.min.mjs";
+  var task = lib.getDocument({data:await file.arrayBuffer(), cMapUrl:root+"cmaps/", cMapPacked:true,
+    standardFontDataUrl:root+"standard_fonts/", wasmUrl:root+"wasm/", isEvalSupported:false, stopAtErrors:true});
+  try {
+    var doc = await task.promise, pages = [];
+    if (doc.numPages > 2) throw new Error("PDFは2ページまでです。表面と裏面だけのPDFを選択してください。");
+    for (var n=1;n<=doc.numPages;n++){
+      $("flyer_status").textContent = "PDFを変換中（"+n+" / "+doc.numPages+"）";
+      var page = await doc.getPage(n), v = page.getViewport({scale:1});
+      var view = page.getViewport({scale:Math.min(1400/v.width,2200/v.height)});
       var c = document.createElement("canvas");
-      c.width = w; c.height = h;
-      c.getContext("2d").drawImage(im, 0, 0, w, h);
-      A_IMG = c.toDataURL("image/jpeg", 0.85);
-      A_RATIO = w + ":" + h;
-      $("a_prev").src = A_IMG;
-      $("a_prev").style.display = "block";
-      $("a_rmimg").checked = false;
-      updatePreview();
-    };
-    im.src = r.result;
-  };
-  r.readAsDataURL(f);
-});
+      c.width = Math.ceil(view.width); c.height = Math.ceil(view.height);
+      await page.render({canvasContext:c.getContext("2d"),viewport:view}).promise;
+      pages.push({url:jpeg(c),ratio:c.width+":"+c.height});
+      c.width = c.height = 0;
+      page.cleanup();
+    }
+    return pages;
+  } finally { await task.destroy(); }
+}
+async function selectFlyer(ev){
+  var input = ev.target, file = input.files[0], pdf = input.id === "a_pdf";
+  if (!file || flyerBusy || eventBusy()) return;
+  input.value = "";
+  flyerBusy = $("flyer_files").disabled = true;
+  var status = $("flyer_status");
+  status.textContent = "読み込み中…";
+  try {
+    var pages = pdf ? await readFlyerPdf(file) : [await readPicture(file)];
+    if (input.id !== "a_back"){
+      A_IMG = pages[0].url; A_RATIO = pages[0].ratio;
+      setSide(false,A_IMG);
+    }
+    if (pdf || input.id === "a_back"){
+      backImage = pdf ? (pages[1] ? pages[1].url : "") : pages[0].url;
+      setSide(true,backImage);
+      $("a_rmback").checked = !backImage;
+    }
+    eventDirty = true;
+    updatePreview();
+    status.textContent = pdf ? (pages.length===2 ? "表面と裏面を取り込みました。" : "表面のみ取り込みました。保存すると裏面は残りません。") : "";
+  } catch(err){
+    status.textContent = /^(PDFは2ページ|画像を縮小)/.test(err.message) ? err.message :
+      (pdf ? "PDFを読み込めません。パスワードのないPDF、または画像を選択してください。" : "画像を読み込めません。別の画像を選択してください。");
+  } finally { flyerBusy = $("flyer_files").disabled = false; }
+}
+["a_img","a_back","a_pdf"].forEach(function(id){ $(id).addEventListener("change",selectFlyer); });
 
 // 案内文の取り込み。外部に送信せず、読み切れない行は案内文に残す。
 function parseEventText(text, today){
@@ -950,8 +1044,8 @@ function updatePreview(){
   var dl = $("a_deadline").value;
   $("pv_btn").textContent = "参加する" + (dl ? "（締切" + jpDate(dl) + "）" : "");
   $("pv_map").style.display = /^https?:\/\//.test($("a_map").value.trim()) ? "block" : "none";
-  var src = $("a_rmimg").checked ? "" : (A_IMG || ($("a_prev").style.display === "block" ? $("a_prev").src : ""));
-  if (!src && !$("a_rmimg").checked) src = "assets/banner.png"; // 画像なし＝配信カードにはロゴの既定バナーが載る
+  $("pv_back").hidden = !sideUrl(true);
+  var src = sideUrl(false) || "assets/banner.png";
   if (src){ $("pv_img").src = src; $("pv_img").style.display = "block"; } else { $("pv_img").style.display = "none"; }
 }
 ["a_name","a_date","a_time","a_place","a_desc","a_deadline","a_fee","a_map","a_cap"].forEach(function(id){ $(id).addEventListener("input", updatePreview); });
@@ -1142,7 +1236,7 @@ function clearForm(){
   $("import_box").hidden = !!$("a_ev").value;
   ["a_name","a_date","a_time","a_place","a_desc","a_deadline","a_cap","a_fee","a_map","a_sched"].forEach(function(id){ $(id).value = ""; });
   $("a_active").checked = true; $("a_dlremind").checked = false; $("a_thanks").checked = true;
-  A_IMG = ""; A_RATIO = ""; COPY_FROM = ""; $("a_prev").style.display = "none"; $("a_img").value = ""; $("a_rmimg").checked = false;
+  COPY_FROM = ""; loadFlyer(null);
 }
 
 function adminLoad(){
@@ -1159,7 +1253,7 @@ function adminLoad(){
   $("a_place").value = e.place; $("a_desc").value = e.desc; $("a_deadline").value = e.deadline;
   $("a_cap").value = e.cap; $("a_fee").value = e.fee; $("a_map").value = e.mapUrl; $("a_sched").value = e.scheduleAt || "";
   $("a_active").checked = e.active; $("a_dlremind").checked = !!e.deadlineRemind; $("a_thanks").checked = (e.thanksAuto !== false);
-  if (e.img){ $("a_prev").src = e.img; $("a_prev").style.display = "block"; }
+  loadFlyer(e);
   renderApplicants();
   updatePreview();
 
@@ -1182,8 +1276,7 @@ function adminCopy(){
   $("a_time").value = e.time; $("a_place").value = e.place; $("a_desc").value = e.desc;
   $("a_cap").value = e.cap; $("a_fee").value = e.fee; $("a_map").value = e.mapUrl;
   $("a_date").value = ""; $("a_deadline").value = ""; $("a_sched").value = ""; $("a_dlremind").checked = false; $("a_thanks").checked = true; $("a_active").checked = true;
-  A_IMG = ""; A_RATIO = ""; $("a_img").value = ""; $("a_rmimg").checked = false;
-  if (e.img){ $("a_prev").src = e.img; $("a_prev").style.display = "block"; } else { $("a_prev").style.display = "none"; }
+  loadFlyer(e);
   renderApplicants();
   updatePreview();
   say("画像を含めて複製しました。イベント名と開催日を変更してください。");
@@ -1197,8 +1290,10 @@ function adminSave(mode){
             cap: $("a_cap").value, fee: $("a_fee").value.trim(), mapUrl: $("a_map").value.trim(),
             scheduleAt: $("a_sched").value || "", active: $("a_active").checked,
             deadlineRemind: $("a_dlremind").checked, thanksAuto: $("a_thanks").checked,
-            imageBase64: A_IMG, imageRatio: A_RATIO, removeImage: $("a_rmimg").checked, copyImageFrom: COPY_FROM,
+            imageBase64: $("a_rmimg").checked ? "" : A_IMG, imageRatio: A_RATIO, removeImage: $("a_rmimg").checked, copyImageFrom: COPY_FROM,
+            backImageBase64: $("a_rmback").checked ? "" : backImage, removeBackImage: $("a_rmback").checked,
             origName: $("a_ev").value || "" }; // 読み込んだイベントの元の名前（変えたときは申込も追随する）
+  if (sideUrl(true) && !sideUrl(false)){ alert("表面を登録するか、裏面も削除してください"); return; }
   if (!d.name){ alert("イベント名は必須です"); return; }
   if (d.mapUrl && !/^https:\/\//.test(d.mapUrl)){ alert("地図URLには、https:// から始まるリンクを入力してください"); return; }
   var cur = curEvent(d.name);
@@ -1213,7 +1308,8 @@ function adminSave(mode){
   say(mode === "all" ? "保存して全員に配信中…" : mode === "test" ? "保存してテスト送信中…" : "保存中…");
   api("liff_admin_save", { data: d, broadcast: mode }).then(function(st){
     btns.forEach(function(id){ $(id).disabled = false; });
-    A_IMG = ""; A_RATIO = ""; COPY_FROM = ""; $("a_rmimg").checked = false;
+    COPY_FROM = ""; loadFlyer((st.events || []).find(function(e){ return e.name === d.name; }));
+    updatePreview();
     if ((st.events || []).some(function(e){ return e.name === d.name; })){
       if (!Array.from($("a_ev").options).some(function(o){ return o.value === d.name; })) $("a_ev").add(new Option(d.name,d.name));
       $("a_ev").value = d.name;

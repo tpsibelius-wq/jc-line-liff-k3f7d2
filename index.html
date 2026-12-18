@@ -9,7 +9,7 @@
 <link rel="preload" as="script" href="https://static.line-scdn.net/liff/edge/2/sdk.js">
 <title>沼津JC公式LINE</title>
 <link rel="icon" href="assets/emblem_shield.png"><link rel="apple-touch-icon" href="assets/oa_icon.png">
-<link rel="stylesheet" href="styles.css?v=202612181142">
+<link rel="stylesheet" href="styles.css?v=202612181631">
 </head>
 <body>
 <header id="hdr"><img src="assets/logo.png" alt="沼津青年会議所" class="hlogo"><span id="hdr_t">沼津JC公式LINE</span></header>
@@ -153,14 +153,24 @@
     <label>地図URL（任意）</label><input id="a_map" placeholder="https://maps.app.goo.gl/..."><div class="hint">Googleマップの共有リンクを入力してください。</div>
     <label style="font-weight:normal"><input type="checkbox" id="a_active" checked style="width:auto"> 受付中</label>
     <div class="hint">チェックを外すと、案内と申込画面に表示されません</div>
-    <details id="a_more" style="margin-top:10px"><summary style="font-size:13px;color:var(--navy);padding:6px 0">詳細設定（自動送信・画像削除）</summary>
+    <details id="a_more" style="margin-top:10px"><summary style="font-size:13px;color:var(--navy);padding:6px 0">詳細設定（自動送信）</summary>
     <label style="font-weight:normal"><input type="checkbox" id="a_dlremind" style="width:auto"> 締切案内を友だち全員に配信（締切2日前の9時台・人数分の通数を消費）</label>
     <label style="font-weight:normal"><input type="checkbox" id="a_thanks" checked style="width:auto"> 参加者に翌朝、御礼を送信（「文面・設定」の「御礼」を使用）</label>
-    <label style="font-weight:normal"><input type="checkbox" id="a_rmimg" style="width:auto" onchange="updatePreview()"> 保存時に登録画像を削除</label>
     </details>
-    <label>チラシ・画像（任意）</label><input id="a_img" type="file" accept="image/*">
-    <div class="hint">画像は配信用に自動縮小されます。</div>
-    <img id="a_prev">
+    <h3 class="form-title">チラシ（任意）</h3>
+    <fieldset id="flyer_files">
+      <label class="filepick" for="a_pdf">PDFから取り込む<input id="a_pdf" type="file" accept=".pdf,application/pdf"></label>
+      <div class="hint">1ページ目を表面、2ページ目を裏面に変換します。1ページのPDFでは裏面を削除します。</div>
+      <div class="flyer-pair">
+        <div><label class="filepick">表面の画像を選択<input id="a_img" type="file" accept="image/*"></label>
+          <img id="a_prev" alt="表面" hidden>
+          <label hidden><input type="checkbox" id="a_rmimg" onchange="updatePreview()"> 表面を削除</label></div>
+        <div><label class="filepick">裏面の画像を選択<input id="a_back" type="file" accept="image/*"></label>
+          <img id="a_backprev" alt="裏面" hidden>
+          <label hidden><input type="checkbox" id="a_rmback" onchange="updatePreview()"> 裏面を削除</label></div>
+      </div>
+    </fieldset>
+    <div id="flyer_status" role="status" class="hint"></div>
 
     <h3 class="form-title">保存・配信</h3>
     <details id="schedule_box"><summary>予約配信日時</summary>
@@ -178,6 +188,7 @@
         <div class="m" id="pv_rem" style="display:none"></div>
         <div class="m" id="pv_desc" style="white-space:pre-wrap"></div>
         <button class="join" disabled style="opacity:.85" id="pv_btn">参加する</button>
+        <button class="join" disabled style="background:#eee;color:#333" id="pv_back" hidden>裏面を見る</button>
         <button class="join" disabled style="opacity:.85;background:#eee;color:#333;display:none" id="pv_map">地図を開く</button>
       </div>
     </div>
@@ -259,7 +270,7 @@
 </div>
 <div id="dbg" style="font-size:10px;color:#999;margin-top:20px;word-break:break-all"></div>
 </div>
-<script src="config.js?v=202612181142"></script>
+<script src="config.js?v=202612181631"></script>
 <script>
 // LINEの部品の読込を待たずに、イベント一覧だけの写し（個人情報なし）を先に取りに行く
 var WORKER = (window.JC_CONFIG || {}).WORKER || "";
@@ -269,6 +280,6 @@ try {
 } catch (e) {}
 </script>
 <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
-<script src="app.js?v=202612181142"></script>
+<script src="app.js?v=202612181631"></script>
 </body>
 </html>

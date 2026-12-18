@@ -40,7 +40,21 @@ h2{font-size:14px;color:var(--navy);margin:16px 0 8px}
 #msg{font-size:13px;color:var(--navy);padding:8px 0;white-space:pre-wrap}
 .hist{font-size:13px;background:#fff;border-radius:8px;padding:10px 12px;margin-bottom:6px;line-height:1.6}
 .hint{font-size:13px;color:#666;margin-top:2px}
-#a_prev{display:none !important}
+#flyer_files{border:0;margin:0;padding:0;min-width:0;max-width:560px}
+#flyer_files [hidden],#pv_back[hidden]{display:none}
+#flyer_files input[type=checkbox]{width:auto}
+#flyer_files .filepick{position:relative;display:block;text-align:center;border:1px solid #abc0d5;border-radius:8px;padding:12px 2px;color:var(--navy);cursor:pointer;background:#f3f7fb}
+.filepick input{position:absolute;inset:0;opacity:0;height:100%;cursor:pointer}
+.filepick:focus-within{outline:2px solid var(--navy)}
+.flyer-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.flyer-pair img{width:100%;height:180px;object-fit:contain;margin-top:8px;background:#f4f6f8}
+.flyer-pair label{font-size:13px;text-align:center}
+.flyer-scroll{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;align-items:center;background:#f4f6f8}
+.flyer-scroll a{flex:0 0 100%;scroll-snap-align:start}
+.flyer-scroll img{object-fit:contain;max-height:62vh}
+.flyer-tabs{display:flex;gap:6px;padding:8px;align-items:center;justify-content:center;color:#546578;font-size:12px}
+.flyer-tabs button{padding:6px 15px;min-height:34px;background:#eef3f8;color:var(--navy)}
+.flyer-tabs button[aria-pressed=true]{background:var(--navy);color:#fff}
 a.sheet{font-size:13px;color:var(--navy)}
 .apl{display:flex;justify-content:space-between;align-items:center;gap:6px;border-bottom:1px solid #eee;padding:8px 0;font-size:13px}
 .apl .nm{flex:1;min-width:0}
