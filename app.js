@@ -1,11 +1,10 @@
-// 沼津JC 公式LINE の画面（参加者・会員・管理者）。設定は config.js、見た目は styles.css
+// 沼津JC 公式LINE の画面（参加者・管理者）。設定は config.js、見た目は styles.css
 var LIFF_ID = (window.JC_CONFIG || {}).LIFF_ID || "";
 var API = (window.JC_CONFIG || {}).API || "";
 
-var TOKEN = "", STATE = null, TARGET = "", MODE = "user", VIEW = "", VIEW_DONE = false, A_IMG = "", A_RATIO = "", COPY_FROM = "";
+var TOKEN = "", STATE = null, TARGET = "", MODE = "user", VIEW = "", A_IMG = "", A_RATIO = "", COPY_FROM = "";
 var DBG = {};
 function $(id){ return document.getElementById(id); }
-var TODO_SCOPE = (function(){ try { return localStorage.getItem("jc_todo_scope") || "mine"; } catch (e) { return "mine"; } })();
 var TOAST_T = null;
 // 操作の結果は右下（スマホは下）に数秒出す。読み込み中などの途中経過（末尾「…」）は出さない
 function toast(t){
@@ -19,30 +18,34 @@ window.onerror = function(m, src, line){ say("エラー: " + m + " (line " + lin
 window.addEventListener("unhandledrejection", function(ev){ say("Promiseエラー: " + (ev.reason && ev.reason.message ? ev.reason.message : ev.reason)); });
 
 // 利用者の書き込み（Worker が即時に受け付け、裏で GAS へ渡す）。二重実行防止の合言葉もこの一覧で付ける
-var USER_WRITES = ["liff_apply", "liff_cancel", "liff_survey", "liff_member_suggest"];
+var USER_WRITES = ["liff_apply", "liff_cancel"];
 
-function api(action, payload){
+function newIdem(){
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+}
+
+function api(action, payload, directGas){
   return READY.then(function(){
   var body = Object.assign({ action: action, token: TOKEN }, payload || {});
   // 二重実行防止の合言葉（Worker 経由でも GAS 直接でも同じ値。サーバーが6時間おぼえる）
   var isWrite = USER_WRITES.indexOf(action) >= 0 || (action.indexOf("liff_admin_") === 0 && action !== "liff_admin_bootstrap");
-  if (isWrite) body.idem = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  if (isWrite && !body.idem) body.idem = newIdem();
   var send = function(url){
     return fetch(url, { method: "POST", body: JSON.stringify(body) })
       .catch(function(){ throw new Error("通信に失敗しました。電波の良い場所でもう一度お試しください"); })
-      .then(function(r){ return r.json().catch(function(){ throw new Error("サーバーの応答が読めませんでした。少し待ってからもう一度お試しください"); }); });
+      .then(function(r){ return r.json().catch(function(){ throw new Error("サーバーからの応答を受信できませんでした。少し待ってからもう一度お試しください"); }); });
   };
-  // 利用者の書き込みと管理操作はWorkerが即時に受け付け、裏でGASへ渡す（配信などの結果はトークに届く）。Workerが使えないときはGASへ直接
-  var viaWorker = !!WORKER && (USER_WRITES.indexOf(action) >= 0 || (action.indexOf("liff_admin_") === 0 && action !== "liff_admin_bootstrap" && action !== "liff_admin_ops" && action !== "liff_admin_delete_event")); // 運用と削除は GAS に直接
-  var p = viaWorker
-    ? send(WORKER).then(function(j){ if (j && j.error && /no snapshot|worker/.test(j.error)) throw new Error("worker"); return j; }).catch(function(){ return send(API); })
+  // 利用者の書き込みと管理操作はWorkerが即時に受け付け、裏でGASへ渡す（配信などの結果はトークに届く）。Workerが使えないときと、Workerが管理者と判定しなかったとき（管理者登録の直後など、Workerの一覧への反映が済んでいない場合がある）はGASへ直接（管理者の判定はGASが行う）
+  var viaWorker = !!WORKER && (USER_WRITES.indexOf(action) >= 0 || (action.indexOf("liff_admin_") === 0 && action !== "liff_admin_bootstrap" && action !== "liff_admin_ops" && action !== "liff_admin_delete_event")); // 運用とイベントの削除は GAS に直接
+  var p = viaWorker && !directGas
+    ? send(WORKER).then(function(j){ if (j && j.error && /no snapshot|worker|管理者権限がありません/.test(j.error)) throw new Error("worker"); return j; }).catch(function(){ return send(API); })
     : send(API);
   return p.then(function(j){
       if (j && j.error){
         // 本人確認トークンの期限切れ → 操作を退避してログインし直し、再読込後に自動で続きを実行
         if (String(j.error).indexOf("本人確認に失敗") >= 0 && !sessionStorage.getItem("relogin")){
           try { sessionStorage.setItem("relogin", "1"); sessionStorage.setItem("pending", JSON.stringify({ action: action, payload: payload || {}, mode: MODE })); } catch (e) {}
-          say("しばらく時間が経ったため、本人確認をやり直します…");
+          say("時間が経過したため、本人確認を再実行します…");
           try { liff.logout(); } catch (e) {}
           liff.login({ redirectUri: location.href });
           return new Promise(function(){});
@@ -56,7 +59,7 @@ function api(action, payload){
 }
 
 // ---- 前回の画面をスマホ内に保存し、次回は開いた瞬間に表示（最新は裏で取り直して差し替える）----
-// 保存するのは参加者・会員の自分の画面だけ。管理者の画面（候補者の個人情報）は端末に残さず、毎回サーバーの権限確認を待って描く。
+// 保存するのは参加者の自分の画面だけ。管理者の画面（申込者の個人情報）は端末に保存せず、毎回サーバーの権限確認を待って描く。
 // 共用の端末で別のLINE利用者が開いたときに前の人の内容を見せないよう、キーに本人の userId（ハッシュ）を入れる
 var UID = ""; // liff.getDecodedIDToken().sub のハッシュ。本人確認が済むまで空
 function uidHash(s){ var h = 5381, v = String(s); for (var i = 0; i < v.length; i++) h = ((h * 33) ^ v.charCodeAt(i)) >>> 0; return h.toString(36); }
@@ -64,7 +67,7 @@ function cacheKey(mode){ return "jc_state_" + mode + "_" + UID; }
 function cacheSave(st){
   try {
     if (!st || !st.events || st.publicOnly) return;
-    var mode = st.stats ? "admin" : (st.myApplies ? "user" : "");
+    var mode = st.admins ? "admin" : (st.myApplies ? "user" : "");
     if (mode !== "user" || !UID) return;
     var copy = Object.assign({}, st); delete copy.done; delete copy.message; delete copy.serverMs; delete copy.pending;
     var key = cacheKey(mode);
@@ -111,8 +114,8 @@ function resumePending(){
   if (!p || !p.action) return false;
   say("続きを実行しています…");
   if (p.mode === "admin"){
-    MODE = "admin"; $("hdr_t").textContent = "沼津JC 管理メニュー"; $("user_ui").style.display = "none";
-    api(p.action, p.payload).then(renderAdmin).catch(function(e){ say("エラー: " + e.message); });
+    MODE = "admin"; $("hdr_t").textContent = "沼津JC 管理画面"; $("user_ui").style.display = "none";
+    api(p.action, p.payload, p.action === "liff_admin_add_apply").then(renderAdmin).catch(function(e){ say("エラー: " + e.message); });
   } else {
     api(p.action, p.payload).then(function(st){ render(st); if (st && st.done) showDone(st); }).catch(function(e){ say("エラー: " + e.message); });
   }
@@ -175,11 +178,11 @@ function fastBootstrap(action){
 
 function boot(){
   TM.sdk = performance.now();
-  if (typeof liff === "undefined"){ say("LIFF SDKが読み込めませんでした。通信環境を確認して開き直してください"); return; }
+  if (typeof liff === "undefined"){ say("画面の読み込みに失敗しました。通信環境を確認して、開き直してください"); return; }
   // 個人情報を含む前回の画面は、誰のものか分かってから（本人確認のあとで）出す。それまでは個人情報のない案内だけを先に出す
   var prm0 = parseParams();
   TARGET = prm0.ev; MODE = prm0.p === "admin" ? "admin" : "user"; VIEW = prm0.v || "";
-  say("初期化中…");
+  say("読み込み中…");
   if (MODE === "user" && PUBLIC_PROMISE){
     PUBLIC_PROMISE.then(function(j){
       if (!j || !j.events || FRESH || STATE) return;
@@ -192,7 +195,7 @@ function boot(){
     TM.init = performance.now();
     if (!liff.isLoggedIn()){ say("LINEログインへ移動します…"); liff.login({ redirectUri: location.href }); return; }
     TOKEN = liff.getIDToken();
-    if (!TOKEN){ say("本人確認トークンが取得できませんでした。開き直してください"); return; }
+    if (!TOKEN){ say("本人確認に失敗しました。開き直してください"); return; }
     try { var dec = liff.getDecodedIDToken(); UID = dec && dec.sub ? uidHash(dec.sub) : ""; } catch (e) { UID = ""; }
     READY_RESOLVE();
     var prm = parseParams();
@@ -200,25 +203,25 @@ function boot(){
     showDbg();
     try { sessionStorage.removeItem("relogin"); } catch (e) {}
     if (resumePending()) return;
-    // 参加者・会員の画面だけ、本人のキャッシュを先に出す（管理者の画面はサーバーが管理権限を確かめてから）
+    // 参加者の画面だけ、本人のキャッシュを先に表示する（管理者の画面はサーバーが管理権限を確かめてから）
     var cached = MODE === "user" ? cacheLoad("user") : null;
     if (cached){ FROM_CACHE = true; render(cached); say("前回の内容を表示しています。最新の情報を確認中…"); }
     else say("本人確認中…");
     var done = function(fn){ return function(st){ TM.boot = performance.now(); FRESH = true; fn(st); showTiming(st); }; };
     if (MODE === "admin"){
-      $("hdr_t").textContent = "沼津JC 管理メニュー";
+      $("hdr_t").textContent = "沼津JC 管理画面";
       $("user_ui").style.display = "none";
       fastBootstrap("liff_admin_bootstrap").then(done(renderAdmin)).catch(bootFail);
     } else {
       fastBootstrap("liff_bootstrap").then(done(render)).catch(bootFail);
     }
-  }).catch(function(e){ say("LIFF初期化エラー: " + (e && e.message ? e.message : e)); });
+  }).catch(function(e){ say("画面の読み込みに失敗しました: " + (e && e.message ? e.message : e)); });
 }
 
 // 読み込みに失敗したとき: 原因（オフラインか）を言い、押して再読み込みできるボタンを出す。電波が戻ったら自動で読み直す
 function bootFail(e){
   say(navigator.onLine === false ? "通信できません（オフライン）。電波の良い場所でもう一度お試しください" : "エラー: " + (e && e.message ? e.message : e));
-  var b = document.createElement("button"); b.className = "join"; b.textContent = "もう一度読み込む"; b.onclick = function(){ location.reload(); };
+  var b = document.createElement("button"); b.className = "join"; b.textContent = "再読み込み"; b.onclick = function(){ location.reload(); };
   $("msg").appendChild(b);
   // 権限の確認ができなかったときは管理画面を閉じる（管理者の内容は端末に保存していない）
   if (MODE === "admin"){ $("admin_ui").classList.remove("shown"); }
@@ -236,22 +239,12 @@ function autosizeTA(ta){
 function autosizeAll(){ Array.prototype.forEach.call(document.querySelectorAll("textarea"), autosizeTA); }
 document.addEventListener("input", function(ev){ autosizeTA(ev.target); });
 
-// 運用ボタン（点検・バックアップ・保持期間・外形監視・Webhook）。Worker を通さず GAS に直接
-function adminOps(op, confirmMsg){
-  if (confirmMsg && !confirm(confirmMsg)) return;
-  var out = $("ops_out"); out.style.display = "block"; out.textContent = "実行中…（点検は10秒ほど）";
-  api("liff_admin_ops", { op: op, arg: confirmMsg ? "yes" : "" }).then(function(j){
-    out.textContent = (j.message ? j.message + "\n" : "") + (j.text || "");
-    if (op === "retention_purge" || op === "member_bcast" || op === "resend") refreshAdmin();
-  }).catch(function(e){ out.textContent = "エラー: " + e.message; });
-}
-
 // イベントの削除（申込の記録も消える。テスト以外は「受付中」を外して残すのが基本）
 function adminDeleteEvent(){
   var n = $("a_ev").value; if (!n) return;
   var cur = curEvent(n); var cnt = cur ? Number(cur.count || (cur.applicants || []).length || 0) : 0;
-  if (!confirm("イベント「" + n + "」を削除します。" + (cnt ? "申込 " + cnt + " 件の記録も消えます。" : "") + "元に戻せません。よろしいですか？")) return;
-  if (cnt && !confirm("本当に削除しますか？（実際に開催したイベントは削除せず「受付中」を外して残すのがおすすめ）")) return;
+  if (!confirm("イベント「" + n + "」を削除します。" + (cnt ? "申込 " + cnt + " 件の記録も削除されます。" : "") + "削除後は復元できません。よろしいですか？")) return;
+  if (cnt && !confirm("削除を実行しますか？（開催済みのイベントは、削除せずに「受付中」のチェックを外して保存することを推奨します）")) return;
   say("削除中…");
   api("liff_admin_delete_event", { ev: n, force: true }).then(function(st){ $("a_ev").value = ""; clearForm(); renderAdmin(st); say(st.message || "削除しました"); })
     .catch(function(e){ say("エラー: " + e.message); });
@@ -262,14 +255,14 @@ function adminDeleteEvent(){
 function switchToAdmin(){
   MODE = "admin";
   $("user_ui").style.display = "none";
-  $("hdr_t").textContent = "沼津JC 管理メニュー";
+  $("hdr_t").textContent = "沼津JC 管理画面";
   say("管理画面を読み込み中…");
   fastBootstrap("liff_admin_bootstrap").then(renderAdmin).catch(bootFail);
 }
 
 // イベントを友だちに転送（LINE内なら送り先を選ぶ画面、外のブラウザなら LINE の共有URL）
 function shareEvent(e){
-  var text = "【沼津JC】" + e.date + " " + e.name + (e.place ? "\n📍 " + e.place : "") + (e.liff ? "\n申込はこちら: " + e.liff : "");
+  var text = "【沼津JC】" + e.date + " " + e.name + (e.place ? "\n場所: " + e.place : "") + (e.liff ? "\n申込: " + e.liff : "");
   if (window.liff && liff.isApiAvailable && liff.isApiAvailable("shareTargetPicker")) liff.shareTargetPicker([{ type: "text", text: text }]).catch(function(){});
   else window.open("https://line.me/R/share?text=" + encodeURIComponent(text), "_blank");
 }
@@ -280,23 +273,22 @@ function render(st){
   $("adminlink").style.display = st.isAdmin ? "block" : "none";
   showDbg("me=" + (st.me || "?") + " admin=" + (st.isAdmin ? "yes" : "no"));
   say("こんにちは、" + (st.user.name || "ゲスト") + "さん");
-  renderMemberView(st);
-  fillDatalist(st.memberNames);
   var ev = $("events"); ev.innerHTML = "";
+  if (!st.events.length) ev.appendChild(el("div", "hist", "現在、申込受付中のイベントはありません。"));
   st.events.forEach(function(e){
     var c = el("div", "card");
     if (e.img){ var im = document.createElement("img"); im.loading = "lazy"; im.decoding = "async"; if (e.ratio) im.style.aspectRatio = e.ratio.replace(":", " / "); im.src = e.img; c.appendChild(im); }
     var b = el("div", "cb");
     b.appendChild(el("div", "t", e.name));
-    b.appendChild(el("div", "m", "📅 " + e.date + " " + e.time));
-    b.appendChild(el("div", "m", "📍 " + e.place));
-    if (e.fee) b.appendChild(el("div", "m", "💰 参加費 " + e.fee));
+    b.appendChild(el("div", "m", "日時: " + e.date + " " + e.time));
+    b.appendChild(el("div", "m", "場所: " + e.place));
+    if (e.fee) b.appendChild(el("div", "m", "参加費: " + e.fee));
     b.appendChild(el("div", "m", e.desc));
-    if (e.mapUrl){ var a = el("a", "mapbtn", "📍 地図を開く"); a.href = e.mapUrl; a.target = "_blank"; a.rel = "noopener"; b.appendChild(a); }
-    if (e.open){ var shb = el("a", "mapbtn", "📤 友だちに知らせる"); shb.href = "#"; if (e.mapUrl) shb.style.marginLeft = "14px"; shb.onclick = function(ev){ ev.preventDefault(); shareEvent(e); }; b.appendChild(shb); }
+    if (e.mapUrl){ var a = el("a", "mapbtn", "地図を開く"); a.href = e.mapUrl; a.target = "_blank"; a.rel = "noopener"; b.appendChild(a); }
+    if (e.open){ var shb = el("a", "mapbtn", "友だちに知らせる"); shb.href = "#"; if (e.mapUrl) shb.style.marginLeft = "14px"; shb.onclick = function(ev){ ev.preventDefault(); shareEvent(e); }; b.appendChild(shb); }
     if (e.applied){
-      b.appendChild(el("span", "chip ok", "申込済み ✓"));
-      if (e.calUrl){ var ca = el("a", "mapbtn", "📆 カレンダーに追加"); ca.href = e.calUrl; ca.target = "_blank"; ca.rel = "noopener"; b.appendChild(ca); }
+      b.appendChild(el("span", "chip ok", "申込済み"));
+      if (e.calUrl){ var ca = el("a", "mapbtn", "カレンダーに追加"); ca.href = e.calUrl; ca.target = "_blank"; ca.rel = "noopener"; b.appendChild(ca); }
       b.appendChild(document.createElement("br"));
       var ed = el("button", "cancel", "内容を変更する"); ed.style.marginRight = "16px";
       ed.onclick = function(){ openForm(e, true); };
@@ -316,20 +308,10 @@ function render(st){
     c.appendChild(b); ev.appendChild(c);
   });
   var pf0 = st.prefill || {}; // 申込歴がない人は空
-  fillSelect("f_gyoshu", st.gyoshuList, pf0.gyoshu);
-  fillSelect("f_kikkake", st.keiroList, pf0.kikkake);
   $("f_name").value = pf0.name || $("f_name").value;
   $("f_company").value = pf0.company || $("f_company").value;
   $("f_contact").value = st.prefill.contact || $("f_contact").value;
   $("f_shokai").value = st.prefill.shokai || $("f_shokai").value;
-  var h = $("hist"); h.innerHTML = "";
-  if (!st.history.length){ h.textContent = "まだ申込はありません"; }
-  st.history.forEach(function(x){
-    var row = el("div", "hist", x.event + (x.eventDate ? "　" + x.eventDate : "") + "\n申込 " + x.at + (x.cancelled ? " … キャンセル済み" : " … 申込済み✓") + (x.dohanCount ? "　同伴" + x.dohanCount + "名" : ""));
-    row.style.whiteSpace = "pre-wrap";
-    if (x.calUrl){ row.appendChild(document.createElement("br")); var a2 = el("a", "mapbtn", "📆 カレンダーに追加"); a2.href = x.calUrl; a2.target = "_blank"; a2.rel = "noopener"; row.appendChild(a2); }
-    h.appendChild(row);
-  });
   $("formbox").style.display = "none";
   $("done").style.display = "none";
   var tgt = STATE.events.filter(function(e){ return e.name === TARGET && e.open && !e.applied; })[0];
@@ -341,19 +323,17 @@ function openForm(e, edit){
   var f = $("formbox");
   f.dataset.ev = e.name;
   $("ftitle").textContent = e.name + (edit ? " の申込内容を変更" : " への参加申込");
-  $("ffee").textContent = (e.fee ? "💰 参加費 " + e.fee + "　" : "") + "📅 " + e.date + " " + e.time;
+  $("ffee").textContent = (e.fee ? "参加費: " + e.fee + "　" : "") + "日時: " + e.date + " " + e.time;
   var pf = STATE.prefill || {};
   var my = edit && STATE.myApplies ? STATE.myApplies[e.name] : null;
   var src = my || pf;
   $("f_name").value = pf.name || $("f_name").value;
   $("f_company").value = src.company || "";
-  fillSelect("f_gyoshu", STATE.gyoshuList, ""); $("f_gyoshu").value = src.gyoshu || "";
   $("f_contact").value = src.contact || "";
-  fillSelect("f_kikkake", STATE.keiroList, ""); $("f_kikkake").value = src.kikkake || "";
   $("f_shokai").value = src.shokai || "";
-  $("f_dohan").value = src.dohan || "";
   $("f_dohan_count").value = String(src.dohanCount || 0);
-  $("f_memo").value = my ? (my.memo || "") : "";
+  // 画面から外した項目（業種・きっかけ・同伴者名・メモ）は、前回の値を変えずに送る（変更の申込で空にしない）
+  FORM_KEEP = { gyoshu: src.gyoshu || "", kikkake: src.kikkake || "", dohan: src.dohan || "", memo: my ? (my.memo || "") : "" };
   $("f_doui").checked = !!edit;
   // 2回目以降（氏名・連絡先が分かっている）はクイック申込を優先
   var canQuick = !edit && !!pf.name && !!pf.contact;
@@ -361,27 +341,28 @@ function openForm(e, edit){
   $("full").style.display = canQuick ? "none" : "block";
   if (canQuick){
     $("q_summary").textContent = pf.name + (pf.company ? "（" + pf.company + "）" : "") + "／" + pf.contact;
-    $("q_dohan_count").value = "0"; $("q_dohan").value = ""; $("q_memo").value = ""; $("q_doui").checked = false;
+    $("q_dohan_count").value = "0"; $("q_doui").checked = false;
   }
   f.style.display = "block";
   f.scrollIntoView({ behavior: "smooth" });
 }
 
+var FORM_KEEP = {};
 function showFull(){ $("quick").style.display = "none"; $("full").style.display = "block"; }
 
 function sendApply(fromQuick){
   var pf = STATE.prefill || {};
   var d = fromQuick
     ? { name: pf.name, company: pf.company || "", gyoshu: pf.gyoshu || "", contact: pf.contact, kikkake: pf.kikkake || "", shokai: pf.shokai || "",
-        dohanCount: $("q_dohan_count").value, dohan: $("q_dohan").value, memo: $("q_memo").value, doui: $("q_doui").checked }
-    : { name: $("f_name").value, company: $("f_company").value, gyoshu: $("f_gyoshu").value, contact: $("f_contact").value,
-        kikkake: $("f_kikkake").value, shokai: $("f_shokai").value,
-        dohanCount: $("f_dohan_count").value, dohan: $("f_dohan").value, memo: $("f_memo").value, doui: $("f_doui").checked };
+        dohanCount: $("q_dohan_count").value, dohan: "", memo: "", doui: $("q_doui").checked }
+    : { name: $("f_name").value, company: $("f_company").value, gyoshu: FORM_KEEP.gyoshu || "", contact: $("f_contact").value,
+        kikkake: FORM_KEEP.kikkake || "", shokai: $("f_shokai").value,
+        dohanCount: $("f_dohan_count").value, dohan: Number($("f_dohan_count").value) > 0 ? (FORM_KEEP.dohan || "") : "", memo: FORM_KEEP.memo || "", doui: $("f_doui").checked };
   if (!String(d.name || "").trim()){ alert("お名前を入力してください"); return; }
   if (!String(d.contact || "").trim()){ alert("連絡先を入力してください"); return; }
   var ct = String(d.contact).trim();
   var looksOk = ct.replace(/\D/g, "").length >= 10 || ct.indexOf("@") > 0;
-  if (!looksOk && !confirm("連絡先「" + ct + "」は電話番号・メールアドレスとして読めません。この内容で送りますか？")) return;
+  if (!looksOk && !confirm("連絡先「" + ct + "」は、電話番号またはメールアドレスの形式ではありません。入力した内容で送信しますか？")) return;
   if (!d.doui){ alert("同意のチェックをお願いします"); return; }
   var btns = ["send", "q_send"];
   btns.forEach(function(id){ $(id).disabled = true; });
@@ -401,95 +382,18 @@ function showDone(st){
   var my = STATE.myApplies ? STATE.myApplies[dn.event] : null;
   // pending＝Cloudflare が受付を預かった段階（台帳への確定はこのあと）。確定していないものを「完了」と書かない
   var pend = !!st.pending;
-  $("done_title").textContent = pend ? (dn.isUpdate ? "変更を受け付けました" : "受付を送りました") : (dn.isUpdate ? "申込内容を変更しました" : "申込完了！ありがとうございます");
+  $("done_title").textContent = pend ? (dn.isUpdate ? "変更を受け付けました" : "申込を受け付けました") : (dn.isUpdate ? "申込内容を変更しました" : "申込が完了しました");
   var lines = ["【" + dn.event + "】"];
-  if (e){ lines.push("📅 " + e.date + " " + e.time, "📍 " + e.place); if (e.fee) lines.push("💰 参加費 " + e.fee); }
-  if (my && my.dohanCount > 0) lines.push("👥 同伴 " + my.dohanCount + "名" + (my.dohan ? "（" + my.dohan + "）" : ""));
+  if (e){ lines.push("日時: " + e.date + " " + e.time, "場所: " + e.place); if (e.fee) lines.push("参加費: " + e.fee); }
+  if (my && my.dohanCount > 0) lines.push("同伴: " + my.dohanCount + "名" + (my.dohan ? "（" + my.dohan + "）" : ""));
   lines.push("", pend
-    ? "確定すると、確認のメッセージがLINEのトークに届きます（ふつうは数秒）。届かないときはこの画面を開き直すか、委員会にご連絡ください。変更・キャンセルはこの画面からできます。"
-    : "確認メッセージがまもなくトークに届きます。変更・キャンセルはこの画面からいつでもできます。");
+    ? "申込の登録が完了すると、確認のメッセージがLINEのトークに届きます（通常は数秒）。届かない場合は、申込画面を開き直して、イベントに「申込済み」と表示されているか確認するか、トーク画面からお問い合わせください。変更・キャンセルは申込画面で手続きできます。"
+    : "確認のメッセージが、まもなくLINEのトークに届きます。変更・キャンセルは申込画面で手続きできます。");
   $("done_body").textContent = lines.join("\n");
   var cal = $("done_cal");
   if (e && e.calUrl){ cal.href = e.calUrl; cal.style.display = "inline-block"; } else { cal.style.display = "none"; }
   $("done").style.display = "block";
   say("こんにちは、" + (st.user.name || "ゲスト") + "さん");
-}
-
-// ---- 会員向け: 紹介パネルを上に、紹介した人の状況（名前と段階だけ）----
-function renderMemberView(st){
-  var rp = $("ref_panel"), rl = $("ref_list");
-  if (!rp || !rl) return;
-  if (st.isMember){
-    $("hdr_t").textContent = "沼津JC 会員メニュー";
-    rp.style.display = "block";
-    var ui = $("user_ui");
-    if (rp.previousElementSibling !== $("done")) ui.insertBefore(rp, $("done").nextSibling);
-    rl.style.display = "block"; rl.innerHTML = "";
-    rl.appendChild(el("div", "t", "あなたが紹介した人の状況"));
-    var list = st.referrals || [];
-    if (!list.length){ rl.appendChild(el("small", "", "まだいません。紹介文を送るか、QRを見せて登録してもらってください（申込のときに「ご紹介者」にあなたの名前を入れてもらうと、ここに出ます）")); }
-    else list.forEach(function(r){ rl.appendChild(el("div", "", "・" + r.name + " ・ " + r.status + (r.updated ? "（更新 " + r.updated + "）" : ""))); });
-    var b = st.ranking;
-    if (b && b.top && b.top.length){
-      rl.appendChild(el("div", "t", "🏅 紹介ランキング（候補者／入会）"));
-      b.top.forEach(function(r, i){ rl.appendChild(el("div", "", (i + 1) + ". " + r.name + " " + r.count + "人／入会 " + r.joined)); });
-      if (b.myRank) rl.appendChild(el("small", "", "あなた: " + b.myRank + "位（候補者 " + b.mine.count + "人／入会 " + b.mine.joined + "）"));
-      else rl.appendChild(el("small", "", "あなたの紹介はまだ集計されていません。申込のとき「ご紹介者」にあなたの名前を入れてもらうと数えられます"));
-    }
-  } else {
-    rl.style.display = "none";
-    rp.style.display = "none"; // 紹介は会員の機能。未入会者には見せない
-  }
-  if (VIEW && !VIEW_DONE){
-    VIEW_DONE = true;
-    if (VIEW === "qr") showMyQr("myqr");
-    if (VIEW === "share") setTimeout(shareReferral, 300);
-    if (VIEW === "survey" && st.isMember){ $("survey").style.display = "block"; setTimeout(function(){ $("survey").scrollIntoView({ behavior: "smooth", block: "start" }); }, 100); return; }
-    setTimeout(function(){ rp.scrollIntoView({ behavior: "smooth", block: "start" }); }, 100);
-  }
-}
-
-// ---- 入会後アンケート（会員画面・?v=survey で開く）----
-function pickScore(v, btn){
-  $("sv_score").value = String(v);
-  Array.prototype.forEach.call($("sv_btns").children, function(b){ b.style.background = ""; b.style.color = ""; });
-  btn.style.background = "var(--blue)"; btn.style.color = "#fff";
-}
-function sendSurvey(){
-  var d = { score: $("sv_score").value, good: $("sv_good").value.trim(), bad: $("sv_bad").value.trim() };
-  if (!d.score){ alert("満足度を選んでください"); return; }
-  $("sv_send").disabled = true; say("送信中…");
-  api("liff_survey", { data: d }).then(function(st){
-    $("survey").style.display = "none"; render(st);
-    // Worker が受け付けた分（pending）は、台帳への記録がこのあと。GAS 直接のときは GAS の文面をそのまま出す
-    say(st.surveyDone && st.surveyDone.pending ? "ありがとうございました。回答を受け付けました" : (st.message || "ありがとうございました"));
-  })
-    .catch(function(e){ $("sv_send").disabled = false; say("エラー: " + e.message); });
-}
-
-// ---- 会員の「候補者を教える」 ----
-function sendSuggest(){
-  var d = { name: $("sg_name").value.trim(), company: $("sg_company").value.trim(), relation: $("sg_relation").value.trim(), note: $("sg_note").value.trim() };
-  if (!d.name){ alert("お名前を入力してください"); $("sg_name").focus(); return; }
-  $("sg_send").disabled = true; say("送信中…");
-  api("liff_member_suggest", { data: d }).then(function(st){
-    ["sg_name", "sg_company", "sg_relation", "sg_note"].forEach(function(id){ $(id).value = ""; });
-    $("sg_send").disabled = false; render(st);
-    // Worker が受け付けた分（pending）は、候補者リストへの登録と委員への通知がこのあと（紹介した人の一覧に出るのも数秒後）
-    say(st.suggestDone && st.suggestDone.pending ? "受け付けました。候補者一覧に数秒で載ります" : (st.message || "登録しました"));
-  }).catch(function(e){ $("sg_send").disabled = false; say("エラー: " + e.message); });
-}
-
-// ---- 引継ぎ文（総務・新入会員フォロー担当へ貼って渡す）----
-function handoffText(c){
-  var lines = ["【新入会員 引継ぎ】" + c.name + (c.company ? "（" + c.company + "）" : ""),
-    [c.gyoshu, c.yakushoku, c.nenrei, c.area].filter(String).join("・"),
-    "連絡先: " + (c.contact || "（申込記録なし）"),
-    "紹介者: " + (c.shokai || "-") + " ／ きっかけ: " + (c.kikkake || "-"),
-    "入会日: " + (c.joinAtStr || c.statusAtStr || "-") + " ／ 担当: " + (c.tanto || "-"),
-    "これまで: " + ((c.events && c.events.length) ? c.events.join("、") : "-"),
-    "メモ: " + (c.memoFull || c.memo || "-")].filter(function(l){ return l && l !== ""; });
-  return lines.join("\n");
 }
 
 // ---- イベント当日の道具（受付名簿の印刷・申込QR）----
@@ -509,10 +413,10 @@ function printRoster(){
   var html = "<!doctype html><html lang='ja'><head><meta charset='utf-8'><title>受付名簿 " + escHtml(e.name) + "</title>"
     + "<style>body{font-family:sans-serif;margin:14mm 12mm;color:#222}h1{font-size:18px;margin:0 0 4px}.m{color:#555;font-size:13px;margin-bottom:10px}table{width:100%;border-collapse:collapse;font-size:13px}th,td{border:1px solid #999;padding:6px 8px;text-align:left;vertical-align:top}th{background:#eee}td.c{width:34px;text-align:center;font-size:16px}@media print{button{display:none}}</style></head><body>"
     + "<button onclick='window.print()' style='float:right'>印刷</button>" + logoImg() + "<h1>受付名簿　" + escHtml(e.name) + "</h1>"
-    + "<div class='m'>" + escHtml((e.date || "") + " " + (e.time || "")) + (e.place ? "　" + escHtml(e.place) : "") + "　申込 " + rows.length + "件・" + people + "人</div>"
+    + "<div class='m'>" + escHtml((e.date || "") + " " + (e.time || "")) + (e.place ? "　" + escHtml(e.place) : "") + "　申込 " + rows.length + "件・" + people + "名</div>"
     + "<table><tr><th>受付</th><th>氏名</th><th>会社</th><th>同伴</th><th>連絡先</th><th>メモ</th></tr>"
-    + rows.map(function(a){ return "<tr><td class='c'>☐</td><td>" + escHtml(a.name) + (a.member ? "（会員）" : "") + "</td><td>" + escHtml(a.company || "") + "</td><td>" + (a.dohanCount ? escHtml(a.dohanCount + "名" + (a.dohan ? " " + a.dohan : "")) : "") + "</td><td>" + escHtml(a.contact || "") + "</td><td>" + escHtml((a.manual ? "代理申込 " : "") + (a.memo || "")) + "</td></tr>"; }).join("")
-    + "</table><div class='m' style='margin-top:10px'>印刷 " + new Date().toLocaleString("ja-JP") + "　個人情報のため、使用後は回収して処分してください</div></body></html>";
+    + rows.map(function(a){ return "<tr><td class='c'>☐</td><td>" + escHtml(a.name) + "</td><td>" + escHtml(a.company || "") + "</td><td>" + (a.dohanCount ? escHtml(a.dohanCount + "名" + (a.dohan ? " " + a.dohan : "")) : "") + "</td><td>" + escHtml(a.contact || "") + "</td><td>" + escHtml((a.manual ? "代理申込 " : "") + (a.memo || "")) + "</td></tr>"; }).join("")
+    + "</table><div class='m' style='margin-top:10px'>印刷 " + new Date().toLocaleString("ja-JP") + "　個人情報を含むため、使用後は回収して処分してください</div></body></html>";
   openPrintWindow(html);
 }
 // 申込QR: そのイベントの申込画面に直接飛ぶ LIFF URL（卓上POP・受付での飛び込み用）
@@ -547,8 +451,8 @@ function showEventQr(){
   var url = "https://liff.line.me/" + LIFF_ID + "?ev=" + encodeURIComponent(n);
   var draw = function(){
     var holder = brandQr(box, url, 220);
-    box.appendChild(el("div", "hint", "「" + n + "」の申込画面に直接飛ぶQR。読み取った人は友だち追加のあと申込画面が開きます。長押し・右クリックで画像を保存"));
-    var pb = el("button", "b_sub", "このQRを印刷（A4・1枚）");
+    box.appendChild(el("div", "hint", "「" + n + "」の申込画面を開くQR。読み取った人には、友だち追加のあとに申込画面が表示されます。長押しまたは右クリックで画像を保存できます"));
+    var pb = el("button", "b_sub", "QRを印刷（A4・1枚）");
     pb.onclick = function(){
       var img = holder.querySelector("img") || holder.querySelector("canvas");
       var src = img ? (img.src || (img.toDataURL && img.toDataURL())) : "";
@@ -562,39 +466,16 @@ function showEventQr(){
   };
   if (window.QRCode) return draw();
   var s = document.createElement("script"); s.src = "https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"; s.integrity = "sha384-3zSEDfvllQohrq0PHL1fOXJuC/jSOO34H46t6UQfobFOmxE5BpjjaIJY5F2/bMnU"; s.crossOrigin = "anonymous";
-  s.onload = draw; s.onerror = function(){ box.textContent = "QRの部品を読み込めませんでした。通信環境を確認して開き直してください"; };
+  s.onload = draw; s.onerror = function(){ box.textContent = "QRの表示に失敗しました。通信環境を確認して、開き直してください"; };
   document.head.appendChild(s);
 }
 
-// ---- 紹介（自分専用QR・紹介文の転送）----
-var GO_URL = location.origin + location.pathname.replace(/[^\/]*$/, "") + "go";
-function myName(){ return (STATE && (STATE.memberName || (STATE.me && STATE.me.name) || (STATE.user && STATE.user.name))) || ""; }
-// 「ご紹介者」の入力候補（会員名。自由入力もできる）
-function fillDatalist(names){ var d = $("member_names"); if (!d) return; d.innerHTML = ""; (names || []).forEach(function(n){ var o = document.createElement("option"); o.value = n; d.appendChild(o); }); }
-function myRefUrl(){ return GO_URL + "?src=" + encodeURIComponent("紹介_" + (myName() || "不明").slice(0, 20)); }
-function showMyQr(id){
-  var box = $(id); box.style.display = "block"; box.innerHTML = "";
-  var draw = function(){
-    brandQr(box, myRefUrl(), 220);
-    box.appendChild(el("div", "hint", "沼津JC公式LINE 友だち追加（紹介: " + (myName() || "不明") + "）。画面を見せて読み取ってもらってください"));
-  };
-  if (window.QRCode) return draw();
-  var s = document.createElement("script");
-  s.src = "https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"; s.integrity = "sha384-3zSEDfvllQohrq0PHL1fOXJuC/jSOO34H46t6UQfobFOmxE5BpjjaIJY5F2/bMnU"; s.crossOrigin = "anonymous";
-  s.onload = draw; s.onerror = function(){ box.textContent = "QRの部品を読み込めませんでした。通信環境を確認して開き直してください"; };
-  document.head.appendChild(s);
-}
-function shareReferral(){
-  var text = ((STATE && STATE.referralText) || "沼津JCの公式LINEです。よかったら登録してみてください。") + "\n" + myRefUrl();
-  if (liff.isApiAvailable && liff.isApiAvailable("shareTargetPicker")){
-    liff.shareTargetPicker([{ type: "text", text: text }])
-      .then(function(res){ if (res) say("紹介文を送りました"); })
-      .catch(function(){ copyText(text); });
-  } else { copyText(text); }
-}
-function copyText(text){
-  var done = function(){ alert("紹介文をコピーしました。送りたいトークに貼り付けてください"); };
-  var fallback = function(){ prompt("この文をコピーして送ってください", text); };
+function myName(){ return (STATE && ((STATE.me && STATE.me.name) || (STATE.user && STATE.user.name))) || ""; }
+// 代理申込の「確認した委員の氏名」の入力候補（管理者の表示名。自由入力もできる）
+function fillDatalist(names){ var d = $("admin_names"); if (!d) return; d.innerHTML = ""; (names || []).forEach(function(n){ var o = document.createElement("option"); o.value = n; d.appendChild(o); }); }
+function copyText(text, what){
+  var done = function(){ alert(what + "をコピーしました"); };
+  var fallback = function(){ prompt(what + "をコピーしてください", text); };
   if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fallback);
   else fallback();
 }
@@ -622,333 +503,24 @@ function showIntro(force){
   if (force || !VIEW) showView("help");
 }
 
-// ---- 要対応（今日やること・最小カード） ----
-// 担当に選べる人: 会員名簿から（管理者を先に）。いまの担当が名簿に無ければ先頭に足す
-function assigneeNames(current){
-  var ms = (STATE && STATE.members) || [];
-  var names = ms.filter(function(m){ return m.role === "管理者" && m.name; }).map(function(m){ return m.name; })
-    .concat(ms.filter(function(m){ return m.role !== "管理者" && m.name; }).map(function(m){ return m.name; }));
-  if (!names.length) names = ((STATE && STATE.admins) || []).map(function(a){ return a.name; });
-  if (current && names.indexOf(current) < 0) names.unshift(current);
-  return names;
-}
-// 担当ごとの進行中の件数（入会・辞退以外）。割り当てのときに負荷を見るため
-function assigneeCounts(){
-  var m = {}; ((STATE && STATE.all) || []).forEach(function(c){ if (c.tanto && !/^(7 |辞退)/.test(String(c.status || ""))) m[c.tanto] = (m[c.tanto] || 0) + 1; });
-  return m;
-}
-function assigneeSelect(c, cls){
-  var sel = document.createElement("select"); sel.className = cls || ""; sel.title = "担当を割り当てる（括弧は進行中の件数）";
-  var o0 = document.createElement("option"); o0.value = ""; o0.textContent = "担当なし"; sel.appendChild(o0);
-  var cnt = assigneeCounts();
-  assigneeNames(c.tanto).forEach(function(n){ var o = document.createElement("option"); o.value = n; o.textContent = n + (cnt[n] ? "（" + cnt[n] + "）" : ""); sel.appendChild(o); });
-  sel.value = c.tanto || "";
-  sel.onclick = function(ev){ ev.stopPropagation(); };
-  sel.onchange = function(ev){ ev.stopPropagation(); var v = sel.value; if (v === (c.tanto || "")) return; caseOp(c.id, "tanto", v); };
-  return sel;
-}
-function todoCard(c){
-  var card = el("div", "card");
-  var due = c.overdue === null || c.overdue === undefined ? "" : (c.overdue > 0 ? "（" + c.overdue + "日超過）" : c.overdue === 0 ? "（今日）" : "（期限 " + c.due + "）");
-  var head = el("div", "", c.name + (c.company ? "（" + c.company + "）" : "")); head.style.fontWeight = "bold"; card.appendChild(head);
-  card.appendChild(el("small", "", "次: " + c.next + due + " ／ 担当: " + (c.tanto || "なし") + (c.hasLine ? "" : " ／ LINE未紐付")));
-  if (c.handoff) card.appendChild(el("small", "", "🎉 入会後の手順 " + c.handoff.step + "/" + c.handoff.total));
-  var row = el("div", "apl");
-  var add = function(label, cls, fn){ var b = el("button", cls, label); b.onclick = fn; row.appendChild(b); };
-  var asg = assigneeSelect(c, "asg"); row.appendChild(asg);
-  if (c.tanto !== myName()) add("私が対応します", "b_att", function(){ caseOp(c.id, "assign", ""); });
-  add("対応済み", "b_clr", function(){ if (confirm("「" + c.next + "」を済みにしますか？")) caseOp(c.id, "done", ""); });
-  add("3日後に", "b_clr", function(){ var d = new Date(Date.now() + 3 * 86400000); caseOp(c.id, "update", JSON.stringify({ due: d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0") })); });
-  add("詳細", "", function(){ openDetail(c.id); });
-  card.appendChild(row);
-  return card;
-}
-function renderCases(st){
-  var box = $("a_cases"), fbox = $("a_cases_future"); if (!box) return; box.innerHTML = ""; fbox.innerHTML = "";
-  var all = st.cases || [], me = myName();
-  var isDue = function(c){ return c.overdue === null || c.overdue === undefined || c.overdue >= 0; };
-  var mine = all.filter(function(c){ return !c.tanto || (me && c.tanto === me); });
-  var scope = (!me || TODO_SCOPE === "all") ? "all" : "mine";
-  var list = scope === "all" ? all : mine;
-  // 切替チップ（管理者が増えても自分の分だけ見られる。既定は自分の担当＋担当なし）
-  var sc = $("todo_scope");
-  if (sc){ sc.innerHTML = "";
-    if (me) [["mine", "自分の担当＋担当なし", mine.filter(isDue).length], ["all", "全員分", all.filter(isDue).length]].forEach(function(o){
-      var b = el("span", "chip btn" + (scope === o[0] ? " sel" : ""), o[1] + "（" + o[2] + "）");
-      b.onclick = function(){ TODO_SCOPE = o[0]; try { localStorage.setItem("jc_todo_scope", TODO_SCOPE); } catch (e) {} renderCases(STATE); };
-      sc.appendChild(b);
-    });
-  }
-  var now = list.filter(isDue);
-  var later = list.filter(function(c){ return !isDue(c); });
-  var nowAll = all.filter(isDue).length;
-  $("todo_count").textContent = nowAll ? "（" + nowAll + "件）" : "";
-  var nav = $("nav_todo"); if (nav) nav.textContent = nowAll ? "（" + nowAll + "）" : "";
-  if (!now.length){
-    var emp = el("div", "panel");
-    emp.appendChild(el("div", "", scope === "mine" && nowAll ? "自分の担当で今日やることはありません（全員分では " + nowAll + " 件）" : "今日やることはありません"));
-    var un = (st.all || []).filter(function(c){ return !c.tanto && !/^(7 |辞退)/.test(String(c.status || "")); }).length;
-    if (un){ var b1 = el("button", "b_sub", "担当なしの候補者 " + un + " 人を見る"); b1.onclick = function(){ showView("cases"); var t = $("a_tanto"); if (t){ t.value = "__none__"; } renderAll(); }; emp.appendChild(b1); }
-    box.appendChild(emp);
-  }
-  [["期限超過", now.filter(function(c){ return c.overdue > 0; })], ["今日", now.filter(function(c){ return c.overdue === 0; })], ["期限なし", now.filter(function(c){ return c.overdue === null || c.overdue === undefined; })]]
-    .forEach(function(g){ if (!g[1].length) return; box.appendChild(el("div", "todo-h", g[0] + "（" + g[1].length + "）")); g[1].forEach(function(c){ box.appendChild(todoCard(c)); }); });
-  $("todo_future").style.display = later.length ? "block" : "none";
-  $("todo_future_sum").textContent = "予定 " + later.length + "件（期限が先）";
-  later.forEach(function(c){ fbox.appendChild(todoCard(c)); });
-}
-
-// ---- 候補者一覧（名簿・1行） ----
-var LAST_ROSTER = [];
-// 委員会用の一覧を印刷（いまの絞り込みのまま。連絡先は載せない）
-function printCases(){
-  var list = LAST_ROSTER || [];
-  if (!list.length){ alert("表示中の候補者がいません"); return; }
-  var sorted = list.slice().sort(function(a, b){ return String(a.status).localeCompare(String(b.status), "ja") || String(a.name).localeCompare(String(b.name), "ja"); });
-  var html = "<!doctype html><html lang='ja'><head><meta charset='utf-8'><title>候補者一覧</title>"
-    + "<style>body{font-family:sans-serif;margin:12mm;color:#222}h1{font-size:18px;margin:0 0 4px}.m{color:#555;font-size:12px;margin-bottom:8px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #999;padding:4px 6px;text-align:left;vertical-align:top}th{background:#eee}@media print{button{display:none}}</style></head><body>"
-    + "<button onclick='window.print()' style='float:right'>印刷</button>" + logoImg() + "<h1>候補者一覧（委員会用）</h1><div class='m'>" + sorted.length + "人　" + new Date().toLocaleString("ja-JP") + "　個人情報のため、使用後は回収して処分してください</div>"
-    + "<table><tr><th>番号</th><th>氏名（会社）</th><th>段階</th><th>担当</th><th>次にやること</th><th>期限</th><th>更新</th><th>メモ（末尾）</th></tr>"
-    + sorted.map(function(c){ return "<tr><td>" + escHtml(c.id) + "</td><td>" + escHtml(c.name + (c.company ? "（" + c.company + "）" : "")) + "</td><td>" + escHtml(c.status) + "</td><td>" + escHtml(c.tanto || "") + "</td><td>" + escHtml(c.next || "") + "</td><td>" + escHtml(c.due || "") + (c.overdue > 0 ? "（" + c.overdue + "日超過）" : "") + "</td><td>" + escHtml(c.updated || "") + "</td><td>" + escHtml(String(c.memoFull || c.memo || "").slice(-60)) + "</td></tr>"; }).join("")
-    + "</table></body></html>";
-  openPrintWindow(html);
-}
-function renderAll(){
-  var box = $("a_all"); if (!box || !STATE) return; box.innerHTML = "";
-  var sel = $("a_stage");
-  if (sel.options.length <= 1) (STATE.statusList || []).forEach(function(v){ var o = document.createElement("option"); o.value = v; o.textContent = v; sel.appendChild(o); });
-  var ts = $("a_tanto"), names = {};
-  (STATE.all || []).forEach(function(c){ if (c.tanto) names[c.tanto] = 1; });
-  var want = ["", "__me__", "__none__"].concat(Object.keys(names).sort());
-  if (ts.getAttribute("data-n") !== String(want.length)){
-    var cur = ts.value; ts.innerHTML = "";
-    want.forEach(function(v){ var o = document.createElement("option"); o.value = v; o.textContent = v === "" ? "担当：すべて" : v === "__me__" ? "自分の担当" : v === "__none__" ? "担当なし" : v; ts.appendChild(o); });
-    ts.value = cur; ts.setAttribute("data-n", String(want.length));
-  }
-  var q = ($("a_q").value || "").trim().toLowerCase(), stage = sel.value, tanto = ts.value, me = myName();
-  var list = (STATE.all || []).filter(function(c){
-    if (stage && c.status !== stage) return false;
-    if (tanto === "__none__" && c.tanto) return false;
-    if (tanto === "__me__" && c.tanto !== me) return false;
-    if (tanto && tanto.charAt(0) !== "_" && c.tanto !== tanto) return false;
-    if (!q) return true;
-    return [c.name, c.company, c.tanto, c.gyoshu, c.kikkake, c.shokai].join(" ").toLowerCase().indexOf(q) >= 0;
-  });
-  var ch = $("stage_chips");
-  if (ch){ ch.innerHTML = "";
-    var cnt = {}; (STATE.all || []).forEach(function(c){ cnt[c.status] = (cnt[c.status] || 0) + 1; });
-    var mkChip = function(v, label, n){ var b = el("span", "chip btn" + (stage === v ? " sel" : ""), label + " " + n); b.onclick = function(){ sel.value = v; renderAll(); }; ch.appendChild(b); };
-    mkChip("", "全", (STATE.all || []).length);
-    (STATE.statusList || []).forEach(function(v){ if (cnt[v]) mkChip(v, v, cnt[v]); });
-  }
-  LAST_ROSTER = list;
-  if (!list.length){ box.appendChild(el("div", "hint", q ? "該当なし（未登録なら「＋ 追加」）" : "まだ候補者がいません")); return; }
-  if (window.innerWidth >= 900){ box.appendChild(rosterTable(list)); return; }
-  list.slice(0, 200).forEach(function(c){
-    var row = el("div", "apl"); row.style.cursor = "pointer"; row.onclick = function(){ openDetail(c.id); };
-    var nm = el("div", "nm", c.name + (c.company ? "（" + c.company + "）" : ""));
-    nm.appendChild(el("small", "", c.status + " ／ 担当 " + (c.tanto || "なし") + (c.next ? " ／ 次: " + c.next : "") + (c.updated ? " ／ 更新 " + c.updated : "")));
-    row.appendChild(nm);
-    row.appendChild(el("span", "", "›"));
-    box.appendChild(row);
-  });
-  if (list.length > 200) box.appendChild(el("div", "hint", "200件まで表示。検索で絞ってください"));
-}
-
-// 日付の相対表示（今日・昨日・N日前。60日を超えたら日付のまま）
-function relDate(ts, fallback){
-  var t = Number(ts) || 0; if (!t) return fallback || "";
-  var d = new Date(t), n = new Date(); // 暦日で比べる（昨日の夕方の更新は「昨日」）
-  var days = Math.round((new Date(n.getFullYear(), n.getMonth(), n.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
-  if (days <= 0) return "今日"; if (days === 1) return "昨日"; if (days <= 60) return days + "日前";
-  return fallback || "";
-}
-
-// 広い画面向けの表（見出しを押すと並べ替え）
-var ROSTER_SORT = { key: "updatedTs", dir: -1 };
-function rosterTable(list){
-  var cols = [["name", "名前"], ["company", "会社"], ["status", "段階"], ["tanto", "担当"], ["next", "次にやること"], ["due", "期限"], ["updated", "更新"]];
-  var k = ROSTER_SORT.key, d = ROSTER_SORT.dir;
-  var sorted = list.slice().sort(function(a, b){ var x = a[k] == null ? "" : a[k], y = b[k] == null ? "" : b[k]; if (x < y) return -d; if (x > y) return d; return 0; });
-  var t = document.createElement("table"); t.className = "roster";
-  var thead = document.createElement("thead"), tr = document.createElement("tr");
-  cols.forEach(function(c){
-    var th = document.createElement("th"); th.textContent = c[1] + (ROSTER_SORT.key === (c[0] === "updated" ? "updatedTs" : c[0]) ? (d > 0 ? " ▲" : " ▼") : "");
-    th.onclick = function(){ var key = c[0] === "updated" ? "updatedTs" : c[0]; ROSTER_SORT = { key: key, dir: ROSTER_SORT.key === key ? -ROSTER_SORT.dir : (key === "updatedTs" ? -1 : 1) }; renderAll(); };
-    tr.appendChild(th);
-  });
-  thead.appendChild(tr); t.appendChild(thead);
-  var tb = document.createElement("tbody");
-  sorted.slice(0, 500).forEach(function(c){
-    var r = document.createElement("tr"); r.className = "row"; r.onclick = function(){ openDetail(c.id); };
-    var due = c.overdue === null || c.overdue === undefined ? "" : (c.overdue > 0 ? c.due + "（" + c.overdue + "日超過）" : c.overdue === 0 ? "今日" : c.due);
-    [c.name, c.company || "", c.status, c.tanto || "", c.next || "", due, relDate(c.updatedTs, c.updated)].forEach(function(v, i){
-      var td = document.createElement("td");
-      if (i === 3){ td.appendChild(assigneeSelect(c, "asg")); r.appendChild(td); return; }
-      td.textContent = v;
-      if (i === 5 && c.overdue > 0) td.style.color = "#C0392B"; else if (i === 5 && c.overdue === 0) td.style.color = "#E65100";
-      if (i === 6 && c.stale > 30) td.style.color = "#999";
-      r.appendChild(td);
-    });
-    tb.appendChild(r);
-  });
-  t.appendChild(tb);
-  return t;
-}
-
-// ---- 候補者の詳細（1人について見る・更新する） ----
-var DETAIL_ID = null;
-function caseById(id){ return (STATE && STATE.all || []).filter(function(c){ return String(c.id) === String(id); })[0]; }
-function openDetail(id){
-  DETAIL_ID = id || "";
-  var isNew = !id;
-  $("cd_update").style.display = isNew ? "none" : "block";
-  $("cd_other").style.display = isNew ? "none" : "block";
-  $("cd_new").style.display = isNew ? "block" : "none";
-  $("cd_info").innerHTML = "";
-  if (isNew){
-    $("cd_title").textContent = "候補者を追加";
-    fillSelect("n_gyoshu", STATE.gyoshuList || [], ""); fillSelect("n_kikkake", STATE.keiroList || [], "");
-  } else {
-    fillDetail(id);
-  }
-  $("case_detail").style.display = "block";
-  window.scrollTo({ top: 0 });
-}
-function closeDetail(){ DETAIL_ID = null; $("case_detail").style.display = "none"; }
-function fillDetail(id){
-  var c = caseById(id); if (!c){ closeDetail(); return; }
-  $("cd_title").textContent = c.name + (c.company ? "（" + c.company + "）" : "") + "　" + c.id;
-  var info = $("cd_info"); info.innerHTML = "";
-  var line = function(t){ info.appendChild(el("div", "", t)); };
-  line("段階: " + c.status + " ／ 担当: " + (c.tanto || "なし") + (c.hasLine ? " ／ LINE紐付あり" : " ／ LINE未紐付"));
-  var attrs = [c.gyoshu, c.yakushoku, c.nenrei, c.area, c.kanshin].filter(String).join("・"); if (attrs) line("属性: " + attrs);
-  if (c.contact){
-    var cdv = el("div", "", "連絡先: "), ct = String(c.contact).trim();
-    if (/^[\d\-+\s()（）]{8,}$/.test(ct)){ var ta = el("a", "", ct); ta.href = "tel:" + ct.replace(/[^\d+]/g, ""); cdv.appendChild(ta); }
-    else if (/@/.test(ct)){ var ma = el("a", "", ct); ma.href = "mailto:" + ct; cdv.appendChild(ma); }
-    else cdv.appendChild(document.createTextNode(ct));
-    var cp = el("button", "b_sub", "コピー"); cp.style.marginLeft = "8px"; cp.style.padding = "2px 8px"; cp.style.minHeight = "0"; cp.onclick = function(){ copyText(ct); }; cdv.appendChild(cp);
-    info.appendChild(cdv);
-  }
-  if (c.kikkake || c.shokai) line("きっかけ: " + (c.kikkake || "-") + (c.shokai ? " ／ 紹介: " + c.shokai : ""));
-  var hist = []; if (c.created) hist.push("登録 " + c.created); if (c.updated) hist.push("更新 " + c.updated + (c.stale > 30 ? "（" + c.stale + "日前）" : "")); if (c.events && c.events.length) hist.push("イベント: " + c.events.join("、"));
-  if (hist.length) line(hist.join(" ／ "));
-  if (c.handoff) line("🎉 入会後の手順 " + c.handoff.step + "/" + c.handoff.total + "（「対応済み」で次へ）");
-  if (c.partAfter !== null && c.partAfter !== undefined) line("入会後のイベント参加 " + c.partAfter + "回");
-  if (c.memoFull || c.memo){
-    var parts = String(c.memoFull || c.memo).split(/／|\n/).map(function(x){ return x.trim(); }).filter(String);
-    var mb = el("div", ""); mb.appendChild(el("div", "", "メモ（新しい順）:"));
-    parts.reverse().forEach(function(x){ var li = el("div", "", "・" + x); li.style.cssText = "padding-left:8px;white-space:pre-wrap"; mb.appendChild(li); });
-    info.appendChild(mb);
-  }
-  // 更新フォーム
-  var ss = $("cd_status"); ss.innerHTML = ""; (STATE.statusList || []).forEach(function(v){ var o = document.createElement("option"); o.value = v; o.textContent = v; ss.appendChild(o); }); ss.value = c.status;
-  var ts = $("cd_tanto"); ts.innerHTML = "<option value=''>（担当なし）</option>"; var names = assigneeNames(c.tanto), cnt_ = assigneeCounts(); if (false) names.unshift(c.tanto); names.forEach(function(n){ var o = document.createElement("option"); o.value = n; o.textContent = n + (cnt_[n] ? "（" + cnt_[n] + "）" : ""); ts.appendChild(o); }); ts.value = c.tanto || "";
-  $("cd_next").value = c.next || ""; $("cd_due").value = c.dueYmd || ""; $("cd_memo").value = "";
-  // その他
-  $("cd_name").value = c.name; $("cd_company").value = c.company || "";
-  fillSelect("at_gyoshu", STATE.gyoshuList || [], ""); $("at_gyoshu").value = c.gyoshu || "";
-  fillSelect("at_nenrei", STATE.nenreiList || [], ""); $("at_nenrei").value = c.nenrei || "";
-  fillSelect("at_kanshin", STATE.kanshinList || [], ""); $("at_kanshin").value = c.kanshin || "";
-  $("at_yakushoku").value = c.yakushoku || ""; $("at_area").value = c.area || "";
-  var acts = $("cd_actions"); acts.innerHTML = "";
-  var add = function(label, cls, fn){ var b = el("button", cls, label); b.onclick = fn; acts.appendChild(b); };
-  if (c.hasLine && !/^7 /.test(c.status)) add("会員にする", "b_att", function(){ if (confirm(c.name + " を会員にしますか？（段階は「7 入会」、メニューが会員用に切り替わります）")) caseOp(c.id, "to_member", ""); });
-  if (!/^(7 |辞退)/.test(c.status)) add("面談を記録", "b_att", function(){ recordMeeting(c); });
-  if (!c.hasLine) add("紹介文をLINEで送る", "", function(){ shareReferral(); });
-  if (/^[567] /.test(c.status)) add("引継ぎ文をコピー", "", function(){ copyText(handoffText(c)); });
-  if (/^7 /.test(c.status)) add("総務へ送る", "", function(){ if (confirm("総務担当に引継ぎ文をLINEで送ります。よろしいですか？")) { say("送信中…"); api("liff_admin_handoff", { id: c.id }).then(renderAdmin).catch(function(e){ say("エラー: " + e.message); }); } });
-  add("統合", "", function(){ var t = prompt("残す側の番号（例 C-003）。この人（" + c.id + "）は「辞退・対象外」になり、空欄の情報は残す側に寄せます"); if (!t) return; if (confirm(c.id + " を " + t.trim() + " に統合しますか？")) caseOp(c.id, "merge", t.trim()); });
-  add("削除", "b_abs", function(){
-    var ev = (c.events && c.events.length) || 0;
-    var warn = c.name + " を候補者リストから削除します。" + (ev ? "この人の申込 " + ev + " 件の記録も消えます（イベントの人数・出欠から外れます）。" : "") + "元に戻せません。";
-    if (!/^1 /.test(c.status) || ev) warn += "\n実際に辞退した人は「辞退・対象外」にして記録を残すのが基本です。";
-    if (confirm(warn) && confirm("本当に削除しますか？")) caseOp(c.id, "delete", "force");
-  });
-}
-// 面談を記録: 所感をメモに残し、段階を「4 面談済み」に、次にやることと期限（7日後）を1回で
-function recordMeeting(c){
-  var note = prompt("面談の所感（メモに残ります。相手の関心・懸念・約束したことなど）", "");
-  if (note === null) return;
-  var nextTxt = prompt("次にやること（期限は7日後に入ります。あとで直せます）", "例会見学の日程調整");
-  if (nextTxt === null) return;
-  var d = new Date(Date.now() + 7 * 86400000);
-  var due = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
-  say("記録中…");
-  var memoP = note.trim() ? api("liff_admin_case", { id: c.id, op: "memo", value: "面談: " + note.trim() }) : Promise.resolve(null);
-  memoP.then(function(){ return api("liff_admin_case", { id: c.id, op: "update", value: JSON.stringify({ status: /^[4567] /.test(c.status) ? undefined : "4 面談済み", next: nextTxt.trim(), due: due }) }); })
-    .then(function(st){ renderAdmin(st); say("面談を記録しました（段階4・次にやること・期限7日後）"); })
-    .catch(function(e){ say("エラー: " + e.message); });
-}
-function saveDetail(){
-  var c = caseById(DETAIL_ID); if (!c) return;
-  var up = {};
-  if ($("cd_status").value !== c.status) up.status = $("cd_status").value;
-  if ($("cd_tanto").value !== (c.tanto || "")) up.tanto = $("cd_tanto").value;
-  var nx = $("cd_next").value.trim(), due = $("cd_due").value;
-  if (nx !== (c.next || "") || due !== (c.dueYmd || "")) { up.next = nx; up.due = due; }
-  if (!Object.keys(up).length){ say("変更はありません"); return; }
-  if (up.status && /^辞退/.test(up.status) && !confirm(c.name + " を「辞退・対象外」にしますか？（追撃はしません）")) return;
-  caseOp(c.id, "update", JSON.stringify(up));
-}
-function detailOp(op){
-  var c = caseById(DETAIL_ID); if (!c) return;
-  if (op === "done" && !confirm("次にやることを済みにしますか？")) return;
-  caseOp(c.id, op, "");
-}
-function addMemoDetail(){
-  var c = caseById(DETAIL_ID); if (!c) return;
-  var t = $("cd_memo").value.trim(); if (!t){ alert("メモを入力してください"); return; }
-  caseOp(c.id, "memo", t);
-}
-function saveOther(){
-  var c = caseById(DETAIL_ID); if (!c) return;
-  var n = $("cd_name").value.trim(), co = $("cd_company").value.trim();
-  var at = { gyoshu: $("at_gyoshu").value, yakushoku: $("at_yakushoku").value.trim(), nenrei: $("at_nenrei").value, area: $("at_area").value.trim(), kanshin: $("at_kanshin").value };
-  var doAttrs = function(){ caseOp(c.id, "attrs", JSON.stringify(at)); };
-  if (n !== c.name || co !== (c.company || "")) {
-    say("更新中…");
-    api("liff_admin_case", { id: c.id, op: "rename", value: JSON.stringify({ name: n, company: co }) }).then(function(st){ renderAdmin(st); doAttrs(); }).catch(function(e){ say("エラー: " + e.message); });
-  } else doAttrs();
-}
-function adminAddCase(force){
-  var d = { name: $("n_name").value.trim(), company: $("n_company").value.trim(), gyoshu: $("n_gyoshu").value, kikkake: $("n_kikkake").value,
-            shokai: $("n_shokai").value.trim(), memo: $("n_memo").value.trim(), next: $("n_next").value.trim(), selfTanto: $("n_self").checked, force: !!force };
-  if (!d.name){ alert("氏名を入力してください"); return; }
-  say("追加中…");
-  api("liff_admin_add_case", { data: d }).then(function(st){
-    ["n_name","n_company","n_shokai","n_memo","n_next"].forEach(function(id){ $(id).value = ""; });
-    $("n_gyoshu").value = ""; $("n_kikkake").value = "";
-    closeDetail(); renderAdmin(st);
-  }).catch(function(e){
-    if (!force && /同名の候補者がいます/.test(e.message)){ if (confirm(e.message + "\n\n別人として追加しますか？")) adminAddCase(true); else say(e.message); }
-    else say("エラー: " + e.message);
-  });
-}
-function caseOp(id, op, value){
-  say("更新中…");
-  api("liff_admin_case", { id: id, op: op, value: value }).then(renderAdmin).catch(function(e){ say("エラー: " + e.message); });
-}
-
 // イベントの一覧表（行を押すと下の登録欄に読み込む）
 function renderEventTable(st){
   var box = $("ev_table"); if (!box) return; box.innerHTML = "";
   var cur = $("a_ev").value; var ee = $("ev_editing"); if (ee) ee.textContent = cur ? "編集中: " + cur : "新規作成";
   var evs = sortedEvents(visibleEvents(st));
-  if (!evs.length){ box.appendChild(el("div", "hint", "イベントはまだありません。下の欄で作成できます")); return; }
+  if (!evs.length){ box.appendChild(el("div", "hint", "イベントは登録されていません。下の欄で作成できます")); return; }
   var wide = window.innerWidth >= 900;
   var state = function(e){ return (e.past || !e.active) ? "終了" : (e.open ? "受付中" : "受付終了"); };
   var bc = function(e){ return e.broadcastAt ? "済 " + e.broadcastAt : (e.scheduleAt ? "予約 " + e.scheduleAt.replace("T", " ") : "未"); };
   if (wide){
     var t = document.createElement("table"); t.className = "roster";
     var tr = document.createElement("tr");
-    ["開催日", "イベント", "状態", "申込／定員", "配信", "到達", "御礼", ""].forEach(function(h){ var th = document.createElement("th"); th.textContent = h; tr.appendChild(th); });
+    ["開催日", "イベント", "状態", "申込／定員", "配信", "御礼", ""].forEach(function(h){ var th = document.createElement("th"); th.textContent = h; tr.appendChild(th); });
     var th_ = document.createElement("thead"); th_.appendChild(tr); t.appendChild(th_);
     var tb = document.createElement("tbody");
     evs.forEach(function(e){
       var r = document.createElement("tr"); r.className = "row"; r.onclick = function(){ $("a_ev").value = e.name; adminLoad(); };
-      [e.date || "", e.name, state(e), e.count + (e.cap ? "／" + e.cap : ""), bc(e), e.reach || "", e.thanksSent || (e.thanksAuto ? "自動" : "しない"), "編集 ›"].forEach(function(v){ var td = document.createElement("td"); td.textContent = v; r.appendChild(td); });
+      [e.date || "", e.name, state(e), e.count + (e.cap ? "／" + e.cap : ""), bc(e), e.thanksSent || (e.thanksAuto ? "自動" : "しない"), "編集 ›"].forEach(function(v){ var td = document.createElement("td"); td.textContent = v; r.appendChild(td); });
       tb.appendChild(r);
     });
     t.appendChild(tb); box.appendChild(t);
@@ -956,7 +528,7 @@ function renderEventTable(st){
     evs.forEach(function(e){
       var row = el("div", "apl"); row.style.cursor = "pointer"; row.onclick = function(){ $("a_ev").value = e.name; adminLoad(); };
       var nm = el("div", "nm", e.name);
-      nm.appendChild(el("small", "", (e.date || "") + " ／ " + state(e) + " ／ 申込 " + e.count + (e.cap ? "／" + e.cap : "") + " ／ 配信 " + bc(e) + (e.reach ? " ／ 到達 " + e.reach : "")));
+      nm.appendChild(el("small", "", (e.date || "") + " ／ " + state(e) + " ／ 申込 " + e.count + (e.cap ? "／" + e.cap : "") + " ／ 配信 " + bc(e)));
       row.appendChild(nm); row.appendChild(el("span", "", "›"));
       box.appendChild(row);
     });
@@ -976,141 +548,89 @@ function refreshAdmin(){
   api("liff_admin_bootstrap", { refresh: true }).then(renderAdmin).catch(function(e){ say("エラー: " + e.message); });
 }
 
-// ---- 会員一覧 ----
-function renderMembers(st){
-  var box = $("a_members"); if (!box) return; box.innerHTML = "";
-  var list = st.members || [];
-  box.appendChild(el("div", "hint", "登録済み " + list.length + "人（管理者は管理者登録で自動的に会員扱い）"));
-  list.forEach(function(m){
-    var row = el("div", "apl");
-    var nm = el("div", "nm", (m.name || "（氏名未設定）") + "　" + m.role + (m.since ? "・" + m.since : ""));
-    var normN = function(x){ return String(x || "").replace(/（LINE表示名・要確認）/g, "").replace(/[\s　]+/g, ""); };
-    var refs = m.name ? (st.all || []).filter(function(c){ return normN(c.shokai) && normN(c.shokai) === normN(m.name); }) : [];
-    if (refs.length) nm.appendChild(el("span", "tag att", "紹介 " + refs.length + "人（入会 " + refs.filter(function(c){ return /^7 /.test(c.status); }).length + "）"));
-    row.appendChild(nm);
-    var b1 = el("button", "", "氏名を修正"); b1.onclick = function(){ var n = prompt("氏名（候補者の「ご紹介者」欄と照合します）", m.name || ""); if (n !== null && n.trim()) memberOp("rename", m.uid, n.trim()); }; row.appendChild(b1);
-    if (m.role !== "管理者"){ var b2 = el("button", "b_abs", "外す"); b2.onclick = function(){ if (confirm((m.name || "この会員") + " を会員から外しますか？（通常メニューに戻ります）")) memberOp("remove", m.uid, ""); }; row.appendChild(b2); }
-    box.appendChild(row);
-  });
-}
 function showInvite(){
-  if (!confirm("管理者の招待コード（6桁・24時間・何人でも）を発行します。よろしいですか？")) return;
-  var out = $("mp_out"); out.style.display = "block"; out.textContent = "発行中…";
+  if (!confirm("管理者の招待コード（6桁・24時間有効・1回限り）を発行します。よろしいですか？")) return;
+  var out = $("ad_out"); out.style.display = "block"; out.textContent = "発行中…";
   api("liff_admin_ops", { op: "invite" }).then(function(j){ out.textContent = j.text || ""; }).catch(function(e){ out.textContent = "エラー: " + e.message; });
 }
-function showMemberPass(){
-  var out = $("mp_out"); out.style.display = "block"; out.textContent = "取得中…";
-  api("liff_admin_ops", { op: "member_pass" }).then(function(j){ out.textContent = j.text || ""; }).catch(function(e){ out.textContent = "エラー: " + e.message; });
+// ---- 管理者（一覧・毎朝のまとめの受け取り・自分の登録の解除） ----
+function myAdmin(st){ var me = (st && st.me) || {}; return (st && st.admins || []).filter(function(a){ return me.tail && a.tail === me.tail; })[0] || null; }
+function renderAdmins(st){
+  var box = $("a_admins"); if (!box) return; box.innerHTML = "";
+  var mine = myAdmin(st);
+  (st.admins || []).forEach(function(a){
+    var row = el("div", "apl");
+    row.appendChild(el("div", "nm", a.name + (a === mine ? "（自分）" : "")));
+    row.appendChild(el("span", a.digest ? "tag att" : "tag abs", a.digest ? "通知 受け取り中" : "通知 停止中"));
+    box.appendChild(row);
+  });
+  $("a_targets").textContent = st.targetsText || "";
+  // 自分の行が見つからないとき（更新前のサーバー）は、受け取りの状態が分からないためボタンを表示しない
+  $("ad_digest").style.display = mine ? "" : "none";
+  $("ad_digest").textContent = mine && !mine.digest ? "毎朝のまとめを受け取る" : "毎朝のまとめの受け取りを停止";
 }
-function memberOp(op, uid, value){
-  if (!uid){ alert("登録直後のため、数秒後に「最新に更新」してから操作してください"); return; }
-  say("更新中…");
-  api("liff_admin_member", { op: op, uid: uid, value: value }).then(renderAdmin).catch(function(e){ say("エラー: " + e.message); });
-}
-
-function adminMemberMessage(){
-  var t = $("a_mmsg").value.trim();
-  if (!t){ alert("本文を入力してください"); return; }
-  var n = (STATE && STATE.memberCount) || 0;
-  if (!confirm("会員" + n + "人に送ります（" + n + "通）。よろしいですか？")) return;
-  say("送信中…");
-  api("liff_admin_member_message", { text: t }).then(function(st){ $("a_mmsg").value = ""; renderAdmin(st); }).catch(function(e){ say("エラー: " + e.message); });
-}
-
-// ---- KPI ----
-// 打率は分母（面談した人）が足りないうちは率を出さない。0%・100% と誤読させない
-function hitRateText(k){
-  if (!k || k.hitRate === null || k.hitRate === undefined) return "未観測（面談 " + (k && k.meetingsAll != null ? k.meetingsAll : 0) + "人。" + ((k && k.hitMinN) || 5) + "人から出します）";
-  return Math.round(k.hitRate * 100) + "%";
-}
-function renderKpi(st){
-  var ph = $("print_head"); if (ph) ph.textContent = "沼津JC 会員拡大 状況レポート " + new Date().toLocaleDateString("ja-JP") + (st.kpi && st.kpi.target ? "（今年の入会目標 " + st.kpi.target + "人）" : "");
-  var box = $("a_kpi"); if (!box) return; box.innerHTML = "";
-  var k = st.kpi; if (!k) return;
-  if ($("k_target") && document.activeElement !== $("k_target")) $("k_target").value = k.target || "";
-  var bar = function(label, a, b){
-    var wrap = el("div", ""); var p = b ? Math.min(100, Math.round(a / b * 100)) : 0;
-    wrap.appendChild(el("div", "", label + " " + a + "／" + (b || "-") + (b ? "（" + p + "%）" : "")));
-    var track = el("div", ""); track.style.cssText = "height:8px;background:#e6ecf2;border-radius:4px;overflow:hidden;margin:2px 0 8px";
-    var fill = el("div", ""); fill.style.cssText = "height:8px;width:" + p + "%;background:" + (p >= 100 ? "#2E7D32" : "var(--blue)");
-    track.appendChild(fill); wrap.appendChild(track); return wrap;
-  };
-  if (k.target){
-    box.appendChild(bar("🎯 " + (k.year || "今年") + "年の入会", k.joined, k.target));
-    box.appendChild(bar("🤝 " + (k.year || "今年") + "年の面談" + (k.hitProvisional ? "（必要数は目安）" : ""), k.meetings, k.meetNeed));
-    box.appendChild(bar("📋 候補者（進行中・必要数は目安）", k.candidates, k.listNeed));
-    if (k.provisional) box.appendChild(el("div", "hint", "👥 未入会者の友だち " + (k.friends === null ? "-" : k.friends) + "人。必要な友だち数は、面談の実績が3件たまってから出します（いまは面談化率が既定値のため）"));
-    else box.appendChild(bar("👥 未入会者の友だち", k.friends === null ? 0 : k.friends, k.friendNeed));
-    box.appendChild(el("div", "hint", "面談化率 " + Math.round(k.meetRate * 100) + "%" + (k.provisional ? "（既定値。実績で自動更新）" : "") + "・打率（面談→入会） " + hitRateText(k)));
-    if (k.hitProvisional) box.appendChild(el("div", "hint", "必要な面談数は全国の経験則（面談6人に1人が入会）による目安です。面談した人が " + (k.hitMinN || 5) + "人になると、実測の打率で計算し直します"));
-  } else {
-    box.appendChild(el("div", "hint", "目標が未設定です。理事会で決まるまで仮の値でも動きます"));
+function toggleDigest(){
+  var mine = myAdmin(STATE); if (!mine) return;
+  if (!mine.digest){
+    say("更新中…");
+    api("liff_admin_ops", { op: "digest_on" }).then(renderAdmin).catch(function(e){ say("エラー: " + e.message); });
+    return;
   }
-  var pct = function(a, b){ return b ? Math.round(a / b * 100) + "%" : "-"; };
-  if (k.newMembers) box.appendChild(el("div", "", "🌱 " + (k.year || "今年") + "年の新会員 " + k.newMembers + "人、うち入会後にイベント参加 " + k.settled + "人"));
-  box.appendChild(el("div", "t", "🏅 紹介実績（候補者／面談／入会）"));
-  if (!(k.ranking || []).length) box.appendChild(el("div", "hint", "まだありません（申込の「ご紹介者」欄から集計）"));
-  (k.ranking || []).slice(0, 3).forEach(function(r, i){ box.appendChild(el("div", "", (i + 1) + ". " + r.name + " " + r.count + "／" + r.meet + "／" + r.joined)); });
-  var more = document.createElement("details"); var sm = document.createElement("summary"); sm.textContent = "詳しく見る（ファネル・きっかけ別・QR別・有料化の目安）"; sm.style.cssText = "color:var(--navy);padding:8px 0;cursor:pointer"; more.appendChild(sm);
-  var fun = [["QR読み取り", k.reads, ""], ["未入会者の友だち", k.friends === null ? "-" : k.friends, ""], ["申込（人）", k.applied, pct(k.applied, k.friends)], ["参加", k.attended, pct(k.attended, k.applied)], ["入会希望", k.nyukai, ""], ["面談した人（辞退した人も含む）", k.meetingsAll != null ? k.meetingsAll : k.meetings, ""], ["入会", k.joinedAll != null ? k.joinedAll : k.joined, hitRateText(k)]];
-  more.appendChild(el("div", "t", "🔻 ファネル（累計）"));
-  fun.forEach(function(f){ more.appendChild(el("div", "", "・" + f[0] + ": " + f[1] + (f[2] ? "（" + f[2] + "）" : ""))); });
-  if ((k.ranking || []).length > 3){ more.appendChild(el("div", "t", "🏅 紹介実績（4位以下）")); (k.ranking || []).slice(3).forEach(function(r, i){ more.appendChild(el("div", "", (i + 4) + ". " + r.name + " " + r.count + "／" + r.meet + "／" + r.joined)); }); }
-  more.appendChild(el("div", "t", "🚪 きっかけ別（候補者／面談／入会）"));
-  (k.kikkake || []).forEach(function(r){ more.appendChild(el("div", "", "・" + r.name + " " + r.count + "／" + r.meet + "／" + r.joined)); });
-  var en = st.entries || [];
-  if (en.length){ more.appendChild(el("div", "t", "🔗 QRごとの読み取り（今月／累計）")); en.slice(0, 10).forEach(function(e){ more.appendChild(el("div", "", "・" + e.src + " " + e.month + "／" + e.total)); }); }
-  more.appendChild(el("div", "", k.paid || ""));
-  box.appendChild(more);
-}
-function saveKpi(){
-  var v = $("k_target").value;
+  if (!confirm("毎朝のまとめと【重要】の通知の受け取りを停止します。よろしいですか？")) return;
   say("更新中…");
-  api("liff_admin_kpi", { target: v }).then(renderAdmin).catch(function(e){ say("エラー: " + e.message); });
+  api("liff_admin_ops", { op: "digest_off" }).then(renderAdmin).catch(function(e){ say("エラー: " + e.message); });
 }
-
+function leaveAdmin(){
+  if (!confirm("自分の管理者登録を解除します。管理画面は使用できなくなり、メニューは友だち用に切り替わります。よろしいですか？")) return;
+  say("更新中…");
+  api("liff_admin_ops", { op: "admin_leave" }).then(function(j){
+    alert(j.message || "");
+    if (window.liff && liff.isInClient && liff.isInClient()) liff.closeWindow();
+    else location.href = location.origin + location.pathname;
+  }).catch(function(e){ say("エラー: " + e.message); });
+}
 // ---- 文面（3つの群・その場で編集・見本つき） ----
 var TEXT_TITLE = {
-  "友だち追加": "友だち追加のあいさつ", "即応": "担当が付いたときの一言（本人へ）", "紹介文": "会員が友人に送る紹介文", "入会歓迎": "入会の歓迎",
-  "入会後アンケート": "入会後アンケートの案内", "委員会へ連絡": "「委員会へ連絡」への返答", "自由文の返答": "分類できないメッセージへの返答",
-  "申込確認の結び": "申込確認の結びの一言", "キャンセル確認": "キャンセル確認", "前日リマインド": "前日リマインド（申込者へ）",
-  "定型_御礼": "御礼", "定型_変更連絡": "変更連絡", "定型_アンケート": "アンケート依頼", "定型_当日案内": "当日案内"
+  "友だち追加": "友だち追加のあいさつ",
+  "委員会へ連絡": "「委員会へ連絡」への返答", "自由文の返答": "自動応答に該当しないメッセージへの返答",
+  "申込確認の結び": "申込確認の結びの文", "キャンセル確認": "キャンセル確認", "前日リマインド": "前日リマインド（申込者宛て）",
+  "定型_御礼": "御礼", "定型_変更連絡": "変更連絡", "定型_アンケート": "アンケートのお願い", "定型_当日案内": "当日のご案内"
 };
 var TEXT_DESC = {
-  "友だち追加": "友だち追加の直後に届く（受付中イベントのカードが続く）", "即応": "「私が対応します」で本人に届く。{name}は担当名",
-  "紹介文": "会員が友人に送る紹介文。末尾に本人専用のリンクが自動で付く", "入会歓迎": "「会員にする」の瞬間に本人へ",
-  "入会後アンケート": "入会45日後に本人へ。{liff}にフォームのリンク（無ければ末尾に付く）", "委員会へ連絡": "会員メニューの「委員会へ連絡」への返答",
-  "自由文の返答": "自動応答に当てはまらないメッセージへの返答（委員には転送せず、チャットで対応）",
-  "申込確認の結び": "申込確認メッセージの最後の一言", "キャンセル確認": "キャンセル時に本人へ", "前日リマインド": "開催前日の朝に申込者へ。{info}は日時と場所",
-  "定型_御礼": "申込者への連絡で「御礼」を押したときの文", "定型_変更連絡": "「変更連絡」を押したときの文", "定型_アンケート": "「アンケート」を押したときの文", "定型_当日案内": "「当日案内」を押したときの文",
-  "入会希望": "この言葉が送られると返す。候補者リストへの登録と要対応はこの文面と関係なく行われる", "JCとは": "この言葉が送られると返す", "問い合わせ": "この言葉が送られると返す"
+  "友だち追加": "友だち追加の直後に送信される（続けて受付中イベントのカードを送信）",
+  "委員会へ連絡": "キーワード「委員会へ連絡」を受信すると返信する",
+  "自由文の返答": "自動応答に該当しないメッセージへの返答。メッセージはLINE公式アカウントのチャットで確認して返信する",
+  "申込確認の結び": "申込確認メッセージの末尾の文", "キャンセル確認": "キャンセル時に本人に送信される", "前日リマインド": "開催前日の朝に申込者に送信される。{info}は日時と場所",
+  "定型_御礼": "申込者への連絡の「御礼」の定型文。翌朝の自動の御礼にも使用される", "定型_変更連絡": "申込者への連絡の「変更連絡」の定型文", "定型_アンケート": "申込者への連絡の「アンケートのお願い」の定型文", "定型_当日案内": "申込者への連絡の「当日のご案内」の定型文",
+  "話を聞いてみたい": "友だちから「話を聞いてみたい」を受信したときの返信。管理者に【重要】の通知が届く（同じ人から6時間以内の2回目を除く）", "JCとは": "キーワードを受信すると返信する", "問い合わせ": "キーワードを受信すると返信する"
 };
-var SCENE_KEYS = ["友だち追加", "即応", "紹介文", "会員グループ添え書き", "入会歓迎", "入会後アンケート", "委員会へ連絡", "自由文の返答", "申込確認の結び", "キャンセル確認", "前日リマインド"];
-var PLACEHOLDERS = [["{name}", "相手の名前"], ["{event}", "イベント名"], ["{date}", "開催日"], ["{time}", "時間"], ["{place}", "場所"], ["{fee}", "参加費"], ["{map}", "地図"], ["{liff}", "申込ページ"], ["{admin}", "担当名"], ["{info}", "日時と場所"]];
+var SCENE_KEYS = ["友だち追加", "委員会へ連絡", "自由文の返答", "申込確認の結び", "キャンセル確認", "前日リマインド", "話を聞いてみたい"];
+var RETIRED_TEXTS = ["即応", "紹介文", "会員グループ添え書き", "入会歓迎"]; // 2026-12-14 に廃止した文面。配信前の写しに行があっても一覧に表示しない
+var PLACEHOLDERS = [["{name}", "宛先の氏名"], ["{event}", "イベント名"], ["{date}", "開催日"], ["{time}", "時間"], ["{place}", "場所"], ["{fee}", "参加費"], ["{map}", "地図"], ["{liff}", "申込画面のURL"], ["{info}", "日時と場所"]];
 var OPEN_TEXT_KEY = null;
 function textByKey(key){ return (STATE && STATE.texts || []).filter(function(t){ return t.key === key; })[0]; }
 function textGroup(t){ if (t.key.indexOf("定型_") === 0) return "preset"; if (SCENE_KEYS.indexOf(t.key) >= 0) return "scene"; return "auto"; }
 function sampleCtx(){
-  return { name: "山田太郎", admin: myName() || "（担当名）", event: "10月交流会", date: "10月15日（木）", time: "19:00〜21:00", place: "沼津市内の会場", fee: "3,000円", map: "https://maps.app.goo.gl/xxxx", liff: "https://liff.line.me/…（申込ページ）", info: "📅 10月15日（木） 19:00〜21:00\n📍 沼津市内の会場" };
+  return { name: "山田太郎", event: "10月交流会", date: "10月15日（木）", time: "19:00〜21:00", place: "沼津市内の会場", fee: "3,000円", map: "https://maps.app.goo.gl/xxxx", liff: "https://liff.line.me/…（申込画面）", info: "日時: 10月15日（木） 19:00〜21:00\n場所: 沼津市内の会場" };
 }
 function renderTexts(st){
   var box = $("a_texts"); if (!box) return; box.innerHTML = "";
-  var list = st.texts || [];
-  var groups = [["auto", "🔁 自動応答（この言葉が送られると返す）"], ["scene", "📨 場面ごとの文面（仕組みが自動で送る）"], ["preset", "📝 申込者への連絡の定型文（ボタンで挿入）"]];
+  var list = (st.texts || []).filter(function(t){ return RETIRED_TEXTS.indexOf(t.key) < 0; });
+  var groups = [["auto", "自動応答（キーワードを受信すると返信する）"], ["scene", "場面ごとの文面（自動で送信される）"], ["preset", "申込者への連絡の定型文（ボタンで挿入）"]];
   groups.forEach(function(g){
     var items = list.filter(function(t){ return textGroup(t) === g[0]; });
     if (!items.length && g[0] !== "auto") return;
     var grp = el("div", "panel tx-grp");
     grp.appendChild(el("div", "t", g[1]));
-    if (!items.length) grp.appendChild(el("div", "hint", "まだありません"));
+    if (!items.length) grp.appendChild(el("div", "hint", "登録されていません"));
     items.forEach(function(t){
       var row = el("div", "tx-row" + (OPEN_TEXT_KEY === t.key ? " on" : "")); row.onclick = function(){ openText(t.key); };
       var head = el("div", "tx-head");
       var title = TEXT_TITLE[t.key] || t.key;
       head.appendChild(el("span", "tx-name", title));
-      if (g[0] === "auto" && title !== t.key) head.appendChild(el("span", "tag", "「" + t.key + "」で反応"));
+      if (g[0] === "auto" && title !== t.key) head.appendChild(el("span", "tag", "「" + t.key + "」に応答"));
       if (g[0] === "auto" && !t.enabled) head.appendChild(el("span", "tag abs", "停止中"));
-      if (g[0] === "auto" && t.notify) head.appendChild(el("span", "tag man", "委員に通知"));
+      if (g[0] === "auto" && t.notify) head.appendChild(el("span", "tag man", "まとめに記録"));
       if (/委員会で確認して入力/.test(t.text)) head.appendChild(el("span", "tag cxl", "仮の本文・未掲載"));
       head.appendChild(el("span", "tx-arrow", OPEN_TEXT_KEY === t.key ? "▾" : "›"));
       row.appendChild(head);
@@ -1127,38 +647,39 @@ function textEditor(t){
   var wrap = el("div", "sub"); wrap.id = "text_editor";
   wrap.appendChild(el("div", "t", isNew ? "自動応答を追加" : (TEXT_TITLE[t.key] || t.key)));
   if (!isNew && TEXT_DESC[t.key]) wrap.appendChild(el("div", "hint", TEXT_DESC[t.key]));
-  if (isNew){ wrap.appendChild(el("label", "", "相手が送る言葉（完全一致）")); var k = document.createElement("input"); k.id = "t_key"; k.placeholder = "例: 会費"; wrap.appendChild(k); }
+  if (isNew){ wrap.appendChild(el("label", "", "キーワード（完全一致）")); var k = document.createElement("input"); k.id = "t_key"; k.placeholder = "例: 会費"; wrap.appendChild(k); }
   wrap.appendChild(el("label", "", "本文"));
   var ta = document.createElement("textarea"); ta.id = "t_text"; ta.rows = 9; ta.value = isNew ? "" : t.text; ta.style.fontSize = "14px"; setTimeout(function(){ autosizeTA(ta); }, 0); ta.style.lineHeight = "1.5";
-  ta.oninput = function(){ updatePreview(); };
+  ta.oninput = function(){ updateTextPreview(); };
   wrap.appendChild(ta);
   var chips = el("div", "apl"); chips.style.flexWrap = "wrap"; chips.style.marginTop = "6px";
-  chips.appendChild(el("small", "", "差し込み: "));
+  chips.appendChild(el("small", "", "差し込み項目: "));
   PLACEHOLDERS.forEach(function(p){ var b = el("button", "", p[1]); b.title = p[0]; b.style.fontSize = "11px"; b.onclick = function(){ insertAtCursor(ta, p[0]); }; chips.appendChild(b); });
   wrap.appendChild(chips);
-  wrap.appendChild(el("div", "hint", "見本（差し込みは例の値）:"));
+  wrap.appendChild(el("div", "hint", "表示例（差し込み項目は例の値）:"));
   var pv = el("div", ""); pv.id = "t_preview"; pv.style.cssText = "white-space:pre-wrap;background:#f3f6f9;border-radius:8px;padding:10px;font-size:14px;margin:4px 0 8px";
   wrap.appendChild(pv);
   var group = isNew ? "auto" : textGroup(t);
   if (group === "auto"){
-    var l1 = el("label", ""); l1.style.fontWeight = "normal"; var c1 = document.createElement("input"); c1.type = "checkbox"; c1.id = "t_enabled"; c1.style.width = "auto"; c1.checked = isNew ? true : t.enabled; l1.appendChild(c1); l1.appendChild(document.createTextNode(" この言葉が送られたら自動で返す")); wrap.appendChild(l1);
-    var l2 = el("label", ""); l2.style.fontWeight = "normal"; var c2 = document.createElement("input"); c2.type = "checkbox"; c2.id = "t_notify"; c2.style.width = "auto"; c2.checked = isNew ? false : t.notify; l2.appendChild(c2); l2.appendChild(document.createTextNode(" 送られたら委員に知らせる（重要通知の送り先へ）")); wrap.appendChild(l2);
+    var l1 = el("label", ""); l1.style.fontWeight = "normal"; var c1 = document.createElement("input"); c1.type = "checkbox"; c1.id = "t_enabled"; c1.style.width = "auto"; c1.checked = isNew ? true : t.enabled; l1.appendChild(c1); l1.appendChild(document.createTextNode(" キーワードを受信したら自動で返信する")); wrap.appendChild(l1);
+    var l2 = el("label", ""); l2.style.fontWeight = "normal"; var c2 = document.createElement("input"); c2.type = "checkbox"; c2.id = "t_notify"; c2.style.width = "auto"; c2.checked = isNew ? false : t.notify; l2.appendChild(c2); l2.appendChild(document.createTextNode(" 受信を記録し、翌朝のまとめに表示する")); wrap.appendChild(l2);
   }
   var btns = el("div", ""); btns.style.cssText = "display:flex;gap:8px;margin-top:8px;flex-wrap:wrap";
   var mk = function(label, fn, style){ var b = el("button", "", label); b.onclick = fn; b.style.cssText = "flex:1;" + (style || ""); btns.appendChild(b); };
   mk("保存", function(){ saveText(isNew ? "" : t.key); }, "background:var(--blue);color:#fff");
-  mk("自分に送ってみる", function(){ testText(isNew ? "" : t.key); });
+  mk("自分にテスト送信", function(){ testText(isNew ? "" : t.key); });
   if (group === "auto" && !isNew) mk("削除", function(){ deleteText(t.key); }, "background:#999;color:#fff");
   mk("閉じる", function(){ OPEN_TEXT_KEY = null; renderTexts(STATE); });
   wrap.appendChild(btns);
-  setTimeout(updatePreview, 0);
+  setTimeout(updateTextPreview, 0);
   return wrap;
 }
-function updatePreview(){ var ta = $("t_text"), pv = $("t_preview"); if (ta && pv) pv.textContent = fillTplClient(ta.value, sampleCtx()) || "（本文が空です）"; }
+// イベントの表示例（updatePreview）とは別の関数。同じ名前にすると、後から定義した関数だけが呼ばれる
+function updateTextPreview(){ var ta = $("t_text"), pv = $("t_preview"); if (ta && pv) pv.textContent = fillTplClient(ta.value, sampleCtx()) || "（本文が未入力です）"; }
 function insertAtCursor(ta, text){
   var s = ta.selectionStart || 0, e = ta.selectionEnd || 0;
   ta.value = ta.value.slice(0, s) + text + ta.value.slice(e);
-  ta.selectionStart = ta.selectionEnd = s + text.length; ta.focus(); updatePreview();
+  ta.selectionStart = ta.selectionEnd = s + text.length; ta.focus(); updateTextPreview();
 }
 function openText(key){
   OPEN_TEXT_KEY = key;
@@ -1173,7 +694,7 @@ function textData(op, key){
 }
 function saveText(key){
   var d = textData("set", key);
-  if (!d.key){ alert("相手が送る言葉を入力してください"); return; }
+  if (!d.key){ alert("キーワードを入力してください"); return; }
   if (!d.text.trim()){ alert("本文を入力してください"); return; }
   KEEP_SCROLL = true; say("保存中…");
   api("liff_admin_text", { data: d }).then(function(st){ OPEN_TEXT_KEY = d.key; renderAdmin(st); }).catch(function(e){ say("エラー: " + e.message); });
@@ -1183,7 +704,7 @@ function testText(key){
   if (!d.text.trim()){ alert("本文を入力してください"); return; }
   KEEP_SCROLL = true; say("送信中…");
   var text = d.text;
-  api("liff_admin_text", { data: d }).then(function(st){ renderAdmin(st); var ta = $("t_text"); if (ta) { ta.value = text; updatePreview(); } }).catch(function(e){ say("エラー: " + e.message); });
+  api("liff_admin_text", { data: d }).then(function(st){ renderAdmin(st); var ta = $("t_text"); if (ta) { ta.value = text; updateTextPreview(); } }).catch(function(e){ say("エラー: " + e.message); });
 }
 function deleteText(key){
   if (!confirm("「" + key + "」を削除しますか？")) return;
@@ -1191,8 +712,8 @@ function deleteText(key){
   api("liff_admin_text", { data: { op: "delete", key: key } }).then(function(st){ OPEN_TEXT_KEY = null; renderAdmin(st); }).catch(function(e){ say("エラー: " + e.message); });
 }
 function rebuildMenus(){
-  if (!confirm("通常・管理者・会員の3種のメニューを作り直します（1分ほど）。よろしいですか？")) return;
-  say("作り直しています…");
+  if (!confirm("友だち用・管理者用の2種のメニューを再作成します（約1分）。よろしいですか？")) return;
+  say("再作成中…");
   api("liff_admin_menus", {}).then(renderAdmin).catch(function(e){ say("エラー: " + e.message); });
 }
 // 差し込み（クライアント側。定型文の挿入用）
@@ -1203,13 +724,12 @@ function fillTplClient(text, ctx){
 }
 
 document.addEventListener("keydown", function(ev){
-  if (ev.key === "Escape"){ if (DETAIL_ID !== null && DETAIL_ID !== undefined && $("case_detail").style.display !== "none") closeDetail(); }
-  if (MODE === "admin" && /^[1-7]$/.test(ev.key) && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !/INPUT|TEXTAREA|SELECT/.test(ev.target && ev.target.tagName || "")){
-    showView(["todo", "cases", "event", "members", "stats", "texts", "help"][Number(ev.key) - 1]);
+  if (MODE === "admin" && /^[1-3]$/.test(ev.key) && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !/INPUT|TEXTAREA|SELECT/.test(ev.target && ev.target.tagName || "")){
+    showView(["event", "texts", "help"][Number(ev.key) - 1]);
   }
   if (ev.key === "/" && !/INPUT|TEXTAREA|SELECT/.test(ev.target && ev.target.tagName || "")){ var q = document.querySelector("section.vw.on input[id$='_q']"); if (q){ ev.preventDefault(); q.focus(); } }
 });
-window.addEventListener("resize", function(){ placePreview(); if (STATE && STATE.all && MODE === "admin") renderAll(); });
+window.addEventListener("resize", function(){ placePreview(); });
 // 配信カードのプレビュー: PC では右の列（申込者の上）、スマホではフォームの中（保存ボタンの上）
 function placePreview(){
   var pv = $("pv_wrap"), right = $("ev_right"), form = $("ev_form"); if (!pv || !right || !form) return;
@@ -1217,11 +737,11 @@ function placePreview(){
   else if (pv.parentNode !== form){ form.insertBefore(pv, $("a_save")); pv.style.marginTop = "16px"; }
 }
 
-// PCで開きっぱなしでも最新に: 5分ごと（タブが見えているときだけ）。詳細や文面の編集中は次の機会に
+// PCで開きっぱなしでも最新に: 5分ごと（タブが見えているときだけ）。文面の編集中は次の機会に
 var AUTO_REFRESH_MS = 5 * 60 * 1000;
 function autoRefresh(){
   if (MODE !== "admin" || !STATE || document.hidden) return;
-  if ((DETAIL_ID !== null && DETAIL_ID !== undefined && $("case_detail").style.display !== "none") || OPEN_TEXT_KEY !== null) return;
+  if (OPEN_TEXT_KEY !== null) return;
   if (document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return;
   KEEP_SCROLL = true;
   fastBootstrap("liff_admin_bootstrap").then(function(st){ renderAdmin(st); say("最新の情報に更新しました（" + new Date().toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" }) + "）"); }).catch(function(){});
@@ -1275,14 +795,14 @@ function curEvent(name){ return STATE && STATE.events ? (STATE.events.filter(fun
 function updatePreview(){
   var name = $("a_name").value.trim();
   $("pv_name").textContent = name || "（イベント名）";
-  $("pv_date").textContent = "📅 " + jpDate($("a_date").value) + " " + $("a_time").value;
-  $("pv_place").textContent = "📍 " + $("a_place").value;
+  $("pv_date").textContent = "日時: " + jpDate($("a_date").value) + " " + $("a_time").value;
+  $("pv_place").textContent = "場所: " + $("a_place").value;
   var fee = $("a_fee").value.trim();
-  $("pv_fee").style.display = fee ? "block" : "none"; $("pv_fee").textContent = "💰 参加費 " + fee;
+  $("pv_fee").style.display = fee ? "block" : "none"; $("pv_fee").textContent = "参加費: " + fee;
   var cap = Number($("a_cap").value);
   var cur = curEvent(name);
   var cnt = cur ? cur.count : 0;
-  $("pv_rem").style.display = cap > 0 ? "block" : "none"; $("pv_rem").textContent = "🪑 定員" + cap + "名";
+  $("pv_rem").style.display = cap > 0 ? "block" : "none"; $("pv_rem").textContent = "定員: " + cap + "名";
   $("pv_desc").textContent = $("a_desc").value;
   var dl = $("a_deadline").value;
   $("pv_btn").textContent = "参加する" + (dl ? "（締切" + jpDate(dl) + "）" : "");
@@ -1309,9 +829,9 @@ function renderAdmin(st){
     var stale = !!(h && h.at && Date.now() - new Date(h.at).getTime() > 36 * 3600 * 1000);
     if (h && (!h.reachable || !h.ok || stale)){
       hb.style.display = "block";
-      hb.textContent = (!h.reachable ? "⚠️ 外形監視: GAS に到達できませんでした（" + String(h.at || "").slice(0, 16) + "）" : stale ? "⚠️ 外形監視の結果が古いです（" + String(h.at).slice(0, 16) + "）。Cloudflare の定期実行を確認" : "⚠️ 直近の点検で問題があります（" + String(h.at || "").slice(0, 16) + "）")
-        + ((h.warnings || []).length ? "\n" + (h.warnings || []).slice(0, 5).join("\n") : "")
-        + "\n直したあとは 設定 →「外形監視を今実行」で更新できます（開き直しでも数分内に自動で更新）";
+      hb.textContent = (!h.reachable ? "システムの自動点検で、サーバーに接続できませんでした（" + String(h.at || "").slice(0, 16) + "）" : stale ? "システムの自動点検が停止しています（最終 " + String(h.at).slice(0, 16) + "）" : "システムの自動点検で、確認が必要な項目があります（" + String(h.at || "").slice(0, 16) + "）")
+        + "\n保守担当に連絡してください。解消後は、画面を開き直すと数分以内に表示が更新されます"
+        + ((h.warnings || []).length ? "\n\n保守担当に伝える内容:\n" + (h.warnings || []).slice(0, 5).join("\n") : "");
     } else hb.style.display = "none";
   }
   document.body.classList.add("admin");
@@ -1320,7 +840,7 @@ function renderAdmin(st){
   $("user_ui").style.display = "none";
   $("admin_ui").classList.add("shown");
   showDbg("admin panel rendered");
-  if (st.message){ say(st.message); } else { say("管理メニュー（イベントの作成・修正・配信）"); }
+  if (st.message){ say(st.message); } else { say("こんにちは、" + (myName() || "管理者") + "さん"); }
   var s = $("a_ev");
   var cur = s.value;
   s.innerHTML = "<option value=''>（新規作成）</option>";
@@ -1334,53 +854,18 @@ function renderAdmin(st){
   });
   if (cur) s.value = cur;
   fillSelect("m_kikkake", st.keiroList || [], "");
-  fillSelect("n_gyoshu", st.gyoshuList || [], ""); fillSelect("n_kikkake", st.keiroList || [], "");
-  // 送信に失敗した宛先が残っていれば、失敗分だけ送り直せるようにする
-  var rb = $("ops_resend"), rn = $("ops_resend_note");
-  if (rb && rn){
-    if (st.resend && st.resend.n){
-      rb.style.display = "inline-block"; rn.style.display = "block";
-      rn.textContent = "⚠️ " + st.resend.at + " の「" + st.resend.label + "」で " + st.resend.n + "名に届いていません。「失敗分を再送」で同じ本文をその人たちにだけ送り直せます";
-    } else { rb.style.display = "none"; rn.style.display = "none"; }
-  }
-  fillDatalist(st.memberNames);
-  var lines = [];
+  fillDatalist((st.admins || []).map(function(a){ return a.name; }).filter(function(n){ return n && n !== "（表示名不明）"; }));
   var q = st.quota || {};
-  lines.push("📤 今月の配信通数: " + (q.used === null || q.used === undefined ? "取得不可" : q.used + (q.limit ? "／" + q.limit : "")) + (q.limit && q.used >= q.limit * 0.8 ? "（上限が近い→有料プラン検討）" : ""));
-  var fi = st.insight || {};
-  if (fi.followers !== null && fi.followers !== undefined) lines.push("👥 友だち " + fi.followers + "人（ブロック " + fi.blocks + "・" + fi.date + "時点）うち会員・委員 " + (st.memberCount || 0) + "人 → 未入会者 " + Math.max(0, fi.followers - (st.memberCount || 0)) + "人");
-  else lines.push("👥 友だち数: 集計待ち（前日分が翌日に反映）");
-  visibleEvents(st).forEach(function(e){ lines.push("🎫 " + e.name + ": " + e.count + (e.cap ? "／定員" + e.cap : "") + "件" + (e.broadcastAt ? "（配信済 " + e.broadcastAt + "）" : "（未配信）") + (e.deadlineRemind ? "（締切前配信 " + e.deadlineRemindAt + "）" : "") + (e.reach ? "／到達: " + e.reach : "") + (e.thanksSent ? "／御礼 " + e.thanksSent : "") + (e.dayStats ? "／当日: QR読み取り " + e.dayStats.reads + "・友だち追加 " + e.dayStats.adds + "・申込 " + e.dayStats.applies : "")); });
-  var total = 0; Object.keys(st.stats || {}).forEach(function(k){ total += st.stats[k]; });
-  lines.push("📋 候補者リスト: " + total + "人");
-  var en = st.entries || [];
-  lines.push(en.length ? "🔗 QR読み取り（今月／累計）: " + en.slice(0, 8).map(function(e){ return e.src + " " + e.month + "／" + e.total; }).join("、") : "🔗 QR読み取り: まだありません");
-  if (st.tantoText) lines.push(st.tantoText);
-  if (st.dupText) lines.push(st.dupText);
-  if (st.worker) lines.push(st.worker);
-  if (st.targetsText) lines.push("📨 " + st.targetsText);
-  if (st.memberBcastText) lines.push("📣 " + st.memberBcastText);
-  lines.push("🔑 管理者: " + (st.admins || []).map(function(a){ return a.name; }).join("、") + "（追加は「管理者招待」、自分を外すのは「管理者解除」）");
-  $("a_stats").innerHTML = "";
-  var kv = document.createElement("table"); kv.className = "kv";
-  lines.forEach(function(t){
-    var tr = document.createElement("tr"), m = String(t).match(/^([^:：]{1,24})[:：]\s*(.*)$/s);
-    if (m){ var a = document.createElement("td"); a.textContent = m[1]; var b = document.createElement("td"); b.textContent = m[2]; tr.appendChild(a); tr.appendChild(b); }
-    else { var c = document.createElement("td"); c.colSpan = 2; c.textContent = t; tr.appendChild(c); }
-    kv.appendChild(tr);
-  });
-  $("a_stats").appendChild(kv);
+  $("ev_quota").textContent = "今月の配信通数: " + (q.used === null || q.used === undefined ? "取得不可" : q.used + (q.limit ? "／" + q.limit : "")) + (q.limit && q.used >= q.limit * 0.8 ? "（上限に近いため、有料プランへの切替を検討）" : "");
+  $("worker_banner").style.display = st.worker ? "block" : "none"; $("worker_banner").textContent = st.worker || "";
   $("a_sheet").href = st.sheetUrl;
+  $("pc_url").textContent = location.href.replace(/[?#].*$/, "").replace(/[^\/]*$/, "") + "admin.html";
   renderEventTable(st);
-  renderCases(st);
-  renderAll();
-  if (DETAIL_ID) fillDetail(DETAIL_ID);
-  renderMembers(st);
-  renderKpi(st);
+  renderAdmins(st);
   renderTexts(st);
   renderApplicants();
   if (!VIEW_CUR){
-    VIEW_CUR = { cases: "todo", roster: "cases", kpi: "stats", event: "event", texts: "texts", members: "members", todo: "todo", stats: "stats" }[VIEW] || "todo";
+    VIEW_CUR = { event: "event", texts: "texts", help: "help" }[VIEW] || "event"; // 廃止したタブの指定（古いメニューの ?v=cases など）はイベント
   }
   showView(VIEW_CUR);
   if (keepY) setTimeout(function(){ window.scrollTo({ top: keepY }); }, 0);
@@ -1389,18 +874,25 @@ function renderAdmin(st){
   var evd = $("ev_del"); if (evd) evd.style.display = $("a_ev").value ? "inline-block" : "none";
 }
 
+// 選択中のイベントの状況（申込・配信・締切前の案内・御礼・当日の件数）を1行で
+function renderEvStatus(e){
+  var box = $("ev_status"); if (!box) return;
+  box.style.display = e ? "block" : "none";
+  box.textContent = e ? "申込 " + e.count + "件" + (e.cap ? "（定員 " + e.cap + "名）" : "") + (e.broadcastAt ? "／配信済 " + e.broadcastAt : "／未配信") + (e.deadlineRemind ? "／締切前の案内 " + e.deadlineRemindAt : "") + (e.thanksSent ? "／御礼 " + e.thanksSent : "") + (e.dayStats ? "／当日: QR読み取り " + e.dayStats.reads + "・友だち追加 " + e.dayStats.adds + "・申込 " + e.dayStats.applies : "") : "";
+}
 function renderApplicants(){
   var n = $("a_ev").value;
   var e = curEvent(n);
+  renderEvStatus(e);
   var panel = $("apl_panel");
   if (!e){ panel.style.display = "none"; return; }
   panel.style.display = "block";
-  $("apl_title").textContent = "申込者一覧（" + e.name + "・" + e.count + "件・" + (e.people || e.count) + "人）";
+  $("apl_title").textContent = "申込者一覧（" + e.name + "・" + e.count + "件・" + (e.people || e.count) + "名）";
   var list = $("apl_list"); list.innerHTML = "";
   var cnt = { att: 0, abs: 0, cxl: 0, none: 0 };
   e.applicants.forEach(function(a){ if (a.taio === "参加") cnt.att++; else if (a.taio === "欠席") cnt.abs++; else if (a.taio === "キャンセル") cnt.cxl++; else cnt.none++; });
   $("apl_stats").textContent = "参加 " + cnt.att + "・欠席 " + cnt.abs + "・未記録 " + cnt.none + (cnt.cxl ? "・キャンセル " + cnt.cxl : "");
-  if (!e.applicants.length){ list.appendChild(el("div", "hint", "まだ申込はありません")); return; }
+  if (!e.applicants.length){ list.appendChild(el("div", "hint", "申込はありません")); return; }
   var q = ($("apl_q").value || "").trim().toLowerCase();
   var shown = e.applicants.filter(function(a){ return !q || (a.name + " " + (a.company || "")).toLowerCase().indexOf(q) >= 0; });
   if (!shown.length){ list.appendChild(el("div", "hint", "該当なし")); return; }
@@ -1408,7 +900,7 @@ function renderApplicants(){
     var row = el("div", "apl");
     var nm = el("div", "nm");
     nm.appendChild(el("div", "", a.name + (a.company ? "（" + a.company + "）" : "") + (a.dohanCount ? " 同伴" + a.dohanCount + "名" + (a.dohan ? "(" + a.dohan + ")" : "") : "")));
-    nm.appendChild(el("small", "", (a.contact || "") + (a.kikkake ? "・" + a.kikkake : "") + (a.hasLine ? "" : "・LINE未紐付") + (a.member ? "・会員" : "")));
+    nm.appendChild(el("small", "", (a.contact || "") + (a.kikkake ? "・" + a.kikkake : "") + (a.hasLine ? "" : "・LINE未紐付")));
     row.appendChild(nm);
     if (a.manual) row.appendChild(el("span", "tag man", "代理"));
     if (a.taio === "キャンセル"){
@@ -1419,14 +911,14 @@ function renderApplicants(){
       var bAtt = el("button", "b_att", "参加"); bAtt.onclick = function(){ setAttend(e.name, a.row, "参加", a); };
       var bAbs = el("button", "b_abs", "欠席"); bAbs.onclick = function(){ setAttend(e.name, a.row, "欠席", a); };
       row.appendChild(bAtt); row.appendChild(bAbs);
-      if (a.taio){ var bClr = el("button", "b_clr", "戻す"); bClr.onclick = function(){ setAttend(e.name, a.row, "", a); }; row.appendChild(bClr); }
+      if (a.taio){ var bClr = el("button", "b_clr", "取消"); bClr.onclick = function(){ setAttend(e.name, a.row, "", a); }; row.appendChild(bClr); }
     }
     list.appendChild(row);
   });
 }
 
 function setAttend(ev, row, status, a){
-  if (!(row > 0)){ alert("台帳への記録待ちです。数秒後にもう一度お試しください"); return; }
+  if (!(row > 0)){ alert("登録処理中です。数秒後にもう一度お試しください"); return; }
   say("記録中…");
   // 行番号だけでなく、その人の名前・LINE_userId も渡す（写しが古くて行がずれていても別人に付かない）
   api("liff_admin_attend", { ev: ev, row: row, status: status, key: a ? { name: a.name || "", uid: a.uid || "" } : {} }).then(renderAdmin).catch(function(e){ say("エラー: " + e.message); });
@@ -1446,7 +938,7 @@ function insertTpl(kind){
 function adminMessage(){
   var n = $("a_ev").value;
   var text = $("a_msg").value.trim();
-  if (!n){ alert("先にイベントを選んでください"); return; }
+  if (!n){ alert("先にイベントを選択してください"); return; }
   if (!text){ alert("本文を入力してください"); return; }
   var e = curEvent(n);
   var cnt = e ? e.applicants.filter(function(a){ return a.hasLine && a.taio !== "キャンセル" && a.taio !== "欠席"; }).length : 0;
@@ -1457,22 +949,31 @@ function adminMessage(){
     .catch(function(e){ $("a_send").disabled = false; say("エラー: " + e.message); });
 }
 
+// 代理申込の二重登録の防止: 送信中はボタンを無効にする。応答を受信できなかった後に同じ内容で再度送信するときは、同じ合言葉（idem）を使う（1回目が登録済みなら、GAS は2回目を登録しない）。
+// 「例外として受け付ける」のチェックは内容の比較に含めない（1回目の登録で満席になると、2回目は定員超過の案内が表示され、チェックして再度送信することになるため）
+var M_SENT = { sig: "", idem: "" };
 function adminAddApply(){
   var n = $("a_ev").value;
-  if (!n){ alert("先にイベントを選んでください"); return; }
+  if (!n){ alert("先にイベントを選択してください"); return; }
   var d = { name: $("m_name").value.trim(), company: $("m_company").value, contact: $("m_contact").value,
             dohan: $("m_dohan").value, dohanCount: $("m_dohan_count").value, kikkake: $("m_kikkake").value, shokai: $("m_shokai").value, memo: $("m_memo").value,
             consent: $("m_consent").checked, consentBy: $("m_consent_by").value.trim(), force: $("m_force").checked };
-  if (!d.name){ alert("お名前を入力してください"); return; }
-  if (!d.consent){ alert("本人に説明して口頭で同意を確認したチェックを入れてください"); $("m_consent").focus(); return; }
-  if (!d.consentBy){ alert("確認した委員のお名前を入れてください"); $("m_consent_by").focus(); return; }
+  if (!d.name){ alert("氏名を入力してください"); return; }
+  if (!d.consent){ alert("本人に説明し、口頭で同意を確認した項目にチェックしてください"); $("m_consent").focus(); return; }
+  if (!d.consentBy){ alert("確認した委員の氏名を入力してください"); $("m_consent_by").focus(); return; }
+  var sig = JSON.stringify([n, Object.assign({}, d, { force: false })]);
+  // 再送時は Worker の人数を増やさず、GAS が操作IDで登録済みか判定する。
+  var retry = M_SENT.sig === sig;
+  if (!retry) M_SENT = { sig: sig, idem: newIdem() };
+  $("m_send").disabled = true;
   say("追加中…");
-  api("liff_admin_add_apply", { ev: n, data: d }).then(function(st){
+  api("liff_admin_add_apply", { ev: n, data: d, idem: M_SENT.idem }, retry).then(function(st){
+    $("m_send").disabled = false; M_SENT = { sig: "", idem: "" };
     ["m_name","m_company","m_contact","m_dohan","m_shokai","m_memo"].forEach(function(id){ $(id).value = ""; });
     $("m_kikkake").value = ""; $("m_dohan_count").value = "0";
     $("m_consent").checked = false; $("m_force").checked = false;
     renderAdmin(st);
-  }).catch(function(e){ say("エラー: " + e.message); });
+  }).catch(function(e){ $("m_send").disabled = false; say("エラー: " + e.message); });
 }
 
 function clearForm(){
@@ -1498,7 +999,7 @@ function adminLoad(){
   if (e.img){ $("a_prev").src = e.img; $("a_prev").style.display = "block"; }
   renderApplicants();
   updatePreview();
-  say("読み込みました（画像は再選択したときだけ差し替わります）" + (e.broadcastAt ? "／配信済 " + e.broadcastAt : ""));
+  say("イベントを表示しました（画像は、選択し直した場合のみ差し替えられます）" + (e.broadcastAt ? "／配信済 " + e.broadcastAt : ""));
 }
 
 // 複製: 読込中のイベントを元に新規作成（日付・締切・予約・配信情報は空にする。画像は引き継ぐ）
@@ -1518,7 +1019,7 @@ function adminCopy(){
   if (e.img){ $("a_prev").src = e.img; $("a_prev").style.display = "block"; } else { $("a_prev").style.display = "none"; }
   renderApplicants();
   updatePreview();
-  say("複製しました。イベント名と開催日を直して保存してください（画像は元のイベントから引き継ぎます）");
+  say("複製しました。イベント名と開催日を修正して保存してください（画像は複製元のイベントから引き継がれます）");
   $("a_name").focus();
 }
 
@@ -1531,13 +1032,13 @@ function adminSave(mode){
             imageBase64: A_IMG, imageRatio: A_RATIO, removeImage: $("a_rmimg").checked, copyImageFrom: COPY_FROM,
             origName: $("a_ev").value || "" }; // 読み込んだイベントの元の名前（変えたときは申込も追随する）
   if (!d.name){ alert("イベント名は必須です"); return; }
-  if (d.mapUrl && !/^https:\/\//.test(d.mapUrl)){ alert("地図URLは https:// から始まるリンクを入れてください"); return; }
+  if (d.mapUrl && !/^https:\/\//.test(d.mapUrl)){ alert("地図URLには、https:// から始まるリンクを入力してください"); return; }
   var cur = curEvent(d.name);
   if (!$("a_ev").value && cur && !confirm("同じ名前のイベント「" + d.name + "」が既にあります。上書きしますか？")) return;
   if (mode === "all"){
     var warn = "保存して、友だち全員に今すぐ配信します。よろしいですか？";
-    if (cur && cur.broadcastAt) warn = "このイベントは " + cur.broadcastAt + " に配信済みです。もう一度全員に配信しますか？";
-    if (!confirm(warn + "\n（先に「自分にだけテスト送信」で実物を確認するのがおすすめです）")) return;
+    if (cur && cur.broadcastAt) warn = cur.broadcastAt + " に配信済みのイベントです。再度、全員に配信しますか？";
+    if (!confirm(warn + "\n（配信前に「保存して、自分にだけテスト送信する」で表示を確認することを推奨します）")) return;
   }
   var btns = ["a_save","a_test","a_savebc"];
   btns.forEach(function(id){ $(id).disabled = true; });
