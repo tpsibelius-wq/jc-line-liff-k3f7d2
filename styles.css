@@ -24,6 +24,7 @@ label{display:block;font-size:13px;font-weight:bold;margin:8px 0 2px}
 input,select,textarea{width:100%;box-sizing:border-box;padding:8px;border:1px solid #bbb;border-radius:6px;font-size:14px}
 textarea{min-height:72px;resize:vertical;line-height:1.5}
 #import_box{background:#f0f7fc;border:1px solid #c3dced;border-radius:12px;padding:14px;margin:14px 0;scroll-margin-top:105px}
+#schedule_note:not([hidden]){margin:10px 0;padding:10px;border-left:4px solid #a35300;background:#fff4df;color:#683400;font-weight:bold}
 #import_box label{margin:0;color:#1f4789;font-size:16px;font-weight:bold}
 #import_box .hint{color:#425970;line-height:1.55}
 #import_text{margin:10px 0 6px;min-height:142px;font-size:16px;border-color:#91afc8}

@@ -544,12 +544,12 @@ function visibleEvents(st){
 }
 // 写しを介さずGASから取り直す（シートを直接直した直後用）
 function refreshAdmin(){
-  say("最新の情報を取得中…（数秒かかります）");
+  say("更新中…");
   api("liff_admin_bootstrap", { refresh: true }).then(renderAdmin).catch(function(e){ say("エラー: " + e.message); });
 }
 
 function showInvite(){
-  if (!confirm("管理者の招待コード（6桁・24時間有効・1回限り）を発行します。よろしいですか？")) return;
+  if (!confirm("管理者の招待コードを発行しますか？\n6桁・24時間有効・1回限り")) return;
   var out = $("ad_out"); out.style.display = "block"; out.textContent = "発行中…";
   api("liff_admin_ops", { op: "invite" }).then(function(j){ out.textContent = j.text || ""; }).catch(function(e){ out.textContent = "エラー: " + e.message; });
 }
@@ -561,13 +561,13 @@ function renderAdmins(st){
   (st.admins || []).forEach(function(a){
     var row = el("div", "apl");
     row.appendChild(el("div", "nm", a.name + (a === mine ? "（自分）" : "")));
-    row.appendChild(el("span", a.digest ? "tag att" : "tag abs", a.digest ? "通知 受け取り中" : "通知 停止中"));
+    row.appendChild(el("span", a.digest ? "tag att" : "tag abs", a.digest ? "通知あり" : "通知停止中"));
     box.appendChild(row);
   });
   $("a_targets").textContent = st.targetsText || "";
   // 自分の行が見つからないとき（更新前のサーバー）は、受け取りの状態が分からないためボタンを表示しない
   $("ad_digest").style.display = mine ? "" : "none";
-  $("ad_digest").textContent = mine && !mine.digest ? "毎朝のまとめを受け取る" : "毎朝のまとめの受け取りを停止";
+  $("ad_digest").textContent = mine && !mine.digest ? "通知を再開" : "通知を停止";
 }
 function toggleDigest(){
   var mine = myAdmin(STATE); if (!mine) return;
@@ -576,12 +576,12 @@ function toggleDigest(){
     api("liff_admin_ops", { op: "digest_on" }).then(renderAdmin).catch(function(e){ say("エラー: " + e.message); });
     return;
   }
-  if (!confirm("毎朝のまとめと【重要】の通知の受け取りを停止します。よろしいですか？")) return;
+  if (!confirm("毎朝のまとめと【重要】通知の受信を停止しますか？")) return;
   say("更新中…");
   api("liff_admin_ops", { op: "digest_off" }).then(renderAdmin).catch(function(e){ say("エラー: " + e.message); });
 }
 function leaveAdmin(){
-  if (!confirm("自分の管理者登録を解除します。管理画面は使用できなくなり、メニューは友だち用に切り替わります。よろしいですか？")) return;
+  if (!confirm("自分の管理者登録を解除しますか？\n解除後は管理画面を利用できません。メニューは友だち用に切り替わります。")) return;
   say("更新中…");
   api("liff_admin_ops", { op: "admin_leave" }).then(function(j){
     alert(j.message || "");
@@ -593,15 +593,15 @@ function leaveAdmin(){
 var TEXT_TITLE = {
   "友だち追加": "友だち追加のあいさつ",
   "委員会へ連絡": "「委員会へ連絡」への返答", "自由文の返答": "自動応答に該当しないメッセージへの返答",
-  "申込確認の結び": "申込確認の結びの文", "キャンセル確認": "キャンセル確認", "前日リマインド": "前日リマインド（申込者宛て）",
+  "申込確認の結び": "申込確認の末尾", "キャンセル確認": "キャンセル確認", "前日リマインド": "前日リマインド（申込者宛て）",
   "定型_御礼": "御礼", "定型_変更連絡": "変更連絡", "定型_アンケート": "アンケートのお願い", "定型_当日案内": "当日のご案内"
 };
 var TEXT_DESC = {
-  "友だち追加": "友だち追加の直後に送信される（続けて受付中イベントのカードを送信）",
+  "友だち追加": "友だち追加時に送信します。受付中のイベントがあれば、案内カードが続きます。",
   "委員会へ連絡": "キーワード「委員会へ連絡」を受信すると返信する",
   "自由文の返答": "自動応答に該当しないメッセージへの返答。メッセージはLINE公式アカウントのチャットで確認して返信する",
   "申込確認の結び": "申込確認メッセージの末尾の文", "キャンセル確認": "キャンセル時に本人に送信される", "前日リマインド": "開催前日の朝に申込者に送信される。{info}は日時と場所",
-  "定型_御礼": "申込者への連絡の「御礼」の定型文。翌朝の自動の御礼にも使用される", "定型_変更連絡": "申込者への連絡の「変更連絡」の定型文", "定型_アンケート": "申込者への連絡の「アンケートのお願い」の定型文", "定型_当日案内": "申込者への連絡の「当日のご案内」の定型文",
+  "定型_御礼": "手動送信と、参加者への翌朝の自動送信で使用します。", "定型_変更連絡": "申込者への連絡の「変更連絡」の定型文", "定型_アンケート": "申込者への連絡の「アンケートのお願い」の定型文", "定型_当日案内": "申込者への連絡の「当日のご案内」の定型文",
   "話を聞いてみたい": "友だちから「話を聞いてみたい」を受信したときの返信。管理者に【重要】の通知が届く（同じ人から6時間以内の2回目を除く）", "JCとは": "キーワードを受信すると返信する", "問い合わせ": "キーワードを受信すると返信する"
 };
 var SCENE_KEYS = ["友だち追加", "委員会へ連絡", "自由文の返答", "申込確認の結び", "キャンセル確認", "前日リマインド", "話を聞いてみたい"];
@@ -656,7 +656,7 @@ function textEditor(t){
   chips.appendChild(el("small", "", "差し込み項目: "));
   PLACEHOLDERS.forEach(function(p){ var b = el("button", "", p[1]); b.title = p[0]; b.style.fontSize = "11px"; b.onclick = function(){ insertAtCursor(ta, p[0]); }; chips.appendChild(b); });
   wrap.appendChild(chips);
-  wrap.appendChild(el("div", "hint", "表示例（差し込み項目は例の値）:"));
+  wrap.appendChild(el("div", "hint", "送信プレビュー（サンプルデータ）"));
   var pv = el("div", ""); pv.id = "t_preview"; pv.style.cssText = "white-space:pre-wrap;background:#f3f6f9;border-radius:8px;padding:10px;font-size:14px;margin:4px 0 8px";
   wrap.appendChild(pv);
   var group = isNew ? "auto" : textGroup(t);
@@ -712,7 +712,7 @@ function deleteText(key){
   api("liff_admin_text", { data: { op: "delete", key: key } }).then(function(st){ OPEN_TEXT_KEY = null; renderAdmin(st); }).catch(function(e){ say("エラー: " + e.message); });
 }
 function rebuildMenus(){
-  if (!confirm("友だち用・管理者用の2種のメニューを再作成します（約1分）。よろしいですか？")) return;
+  if (!confirm("友だち用と管理者用のメニューを再作成しますか？\n所要時間は約1分です。")) return;
   say("再作成中…");
   api("liff_admin_menus", {}).then(renderAdmin).catch(function(e){ say("エラー: " + e.message); });
 }
@@ -744,7 +744,7 @@ function autoRefresh(){
   if (OPEN_TEXT_KEY !== null) return;
   if (document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return;
   KEEP_SCROLL = true;
-  fastBootstrap("liff_admin_bootstrap").then(function(st){ renderAdmin(st); say("最新の情報に更新しました（" + new Date().toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" }) + "）"); }).catch(function(){});
+  fastBootstrap("liff_admin_bootstrap").then(function(st){ renderAdmin(st); say("最終更新（" + new Date().toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" }) + "）"); }).catch(function(){});
 }
 setInterval(autoRefresh, AUTO_REFRESH_MS);
 document.addEventListener("visibilitychange", function(){ if (!document.hidden && MODE === "admin" && STATE) autoRefresh(); });
@@ -854,7 +854,7 @@ function parseEventText(text, today){
   if (limits.length === 1 && (fields.date || limits[0][1])) fields.deadline = day(limits[0],fields.date || today,true);
   if (fields.deadline && fields.date && (fields.deadline>fields.date || fields.deadline<today)) fields.deadline = "";
   if (dates.length && !fields.date) notes.push("開催日が複数あるか、日付・曜日が合いません。");
-  if (fields.date && !dates[0][1]) notes.push("年を補いました。開催年をご確認ください。");
+  if (fields.date && !dates[0][1]) notes.push("開催年を自動設定しました。年をご確認ください。");
   if (fields.date && fields.date<today) notes.push("開催日が過去の日付です。");
   if (times.length && !fields.time) notes.push("開催時間を確認してください。");
   if (limits.length && !fields.deadline) notes.push("締切日を確認してください。");
@@ -866,7 +866,7 @@ function importEvent(){
   var input = $("import_text"), note = $("import_note");
   if (!input.value.trim()){ note.textContent = "案内文を貼り付けてください。"; input.focus(); return; }
   var result = parseEventText(input.value, new Date(Date.now()+9*3600000).toISOString().slice(0,10));
-  var names = { name:"イベント名", date:"開催日", time:"時間", place:"場所", deadline:"締切日", cap:"定員", fee:"参加費", map:"地図", desc:"案内文" };
+  var names = { name:"イベント名", date:"開催日", time:"時間", place:"会場", deadline:"締切日", cap:"定員", fee:"参加費", map:"地図", desc:"案内文" };
   var filled = [], missing = [], skipped = [];
   Object.keys(names).forEach(function(k){
     var box = $("a_"+k), value = result.fields[k];
@@ -875,11 +875,11 @@ function importEvent(){
     if (!box.value && value){ box.value = value; filled.push(names[k]); }
     if (!box.value && ["name","date","time","place"].includes(k)) missing.push(names[k]);
   });
-  var lines = [filled.length ? "入力しました　"+filled.join("・") : "新たに入力した項目はありません。"];
-  if (skipped.length) lines.push("入力済みのため変更なし　"+skipped.join("・"));
+  var lines = [filled.length ? "反映済み　"+filled.join("・") : "反映対象なし"];
+  if (skipped.length) lines.push("入力済み（変更なし）　"+skipped.join("・"));
   if (missing.length) lines.push("空欄　"+missing.join("・"));
-  if (!$("a_deadline").value) lines.push("締切日は空欄です。必要な場合は指定してください。");
-  note.textContent = lines.concat(result.notes, "下の入力欄とプレビューを確認してください。").join("\n");
+  if (!$("a_deadline").value) lines.push("申込締切日　未設定");
+  note.textContent = lines.concat(result.notes, "保存前に内容をご確認ください。").join("\n");
   autosizeTA($("a_desc")); updatePreview();
   note.scrollIntoView({block:"start",behavior:"smooth"});
 }
@@ -897,7 +897,16 @@ $("a_date").addEventListener("change", function(){
 
 function curEvent(name){ return STATE && STATE.events ? (STATE.events.filter(function(e){ return e.name === name; })[0] || null) : null; }
 
+function updateScheduleLabels(){
+  var scheduled = $("a_sched").value;
+  $("a_save").textContent = scheduled ? "保存・配信予約" : "保存";
+  $("schedule_note").hidden = !scheduled;
+  $("schedule_note").textContent = scheduled ? "全員配信の予約　" + scheduled.replace("T"," ") + "（テスト送信でも予約を保存します）" : "";
+}
+$("a_sched").addEventListener("input", updateScheduleLabels);
+
 function updatePreview(){
+  updateScheduleLabels();
   var name = $("a_name").value.trim();
   $("pv_name").textContent = name || "（イベント名）";
   $("pv_date").textContent = "日時: " + jpDate($("a_date").value) + " " + $("a_time").value;
@@ -924,6 +933,19 @@ function sortedEvents(evs){
   return evs.slice().sort(function(a, b){ var r = rank(a) - rank(b); if (r) return r; return (a.date || "").localeCompare(b.date || ""); });
 }
 
+function healthMessage(h, stale){
+  var time = Date.parse(h.at);
+  var at = isFinite(time) ? new Date(time + 9*3600000).toISOString().slice(0,16).replace("T"," ").replace(/-/g,"/") + "（日本時間）" : "不明";
+  var title = !h.reachable ? "サーバー接続エラー" : stale ? "自動点検の更新なし" : "自動点検　要確認";
+  var details = (h.warnings || []).slice(0,5).map(function(w){
+    if (/LINE からの受信（最終/.test(w) && /24時間以上/.test(w)){
+      return w.replace(/^【要確認】\s*/,"").split("（24時間以上")[0] + "\n24時間以上受信していません。公式LINEに「点検」と送信し、返信の有無を確認してください。";
+    }
+    return w;
+  });
+  return [title, "点検日時　"+at].concat(details,"解消しない場合は、この画面を保守担当に共有してください。").join("\n");
+}
+
 function renderAdmin(st){
   var keepY = window.scrollY;
   STATE = st;
@@ -934,9 +956,7 @@ function renderAdmin(st){
     var stale = !!(h && h.at && Date.now() - new Date(h.at).getTime() > 36 * 3600 * 1000);
     if (h && (!h.reachable || !h.ok || stale)){
       hb.style.display = "block";
-      hb.textContent = (!h.reachable ? "システムの自動点検で、サーバーに接続できませんでした（" + String(h.at || "").slice(0, 16) + "）" : stale ? "システムの自動点検が停止しています（最終 " + String(h.at).slice(0, 16) + "）" : "システムの自動点検で、確認が必要な項目があります（" + String(h.at || "").slice(0, 16) + "）")
-        + "\n保守担当に連絡してください。解消後は、画面を開き直すと数分以内に表示が更新されます"
-        + ((h.warnings || []).length ? "\n\n保守担当に伝える内容:\n" + (h.warnings || []).slice(0, 5).join("\n") : "");
+      hb.textContent = healthMessage(h, stale);
     } else hb.style.display = "none";
   }
   document.body.classList.add("admin");
@@ -945,7 +965,7 @@ function renderAdmin(st){
   $("user_ui").style.display = "none";
   $("admin_ui").classList.add("shown");
   showDbg("admin panel rendered");
-  if (st.message){ say(st.message); } else { say("こんにちは、" + (myName() || "管理者") + "さん"); }
+  if (st.message){ say(st.message); } else { $("msg").textContent = "管理者　" + (myName() || "ログイン中"); }
   var s = $("a_ev");
   var cur = s.value;
   s.innerHTML = "<option value=''>（新規作成）</option>";
@@ -1048,7 +1068,7 @@ function adminMessage(){
   if (!text){ alert("本文を入力してください"); return; }
   var e = curEvent(n);
   var cnt = e ? e.applicants.filter(function(a){ return a.hasLine && a.taio !== "キャンセル" && a.taio !== "欠席"; }).length : 0;
-  if (!confirm("「" + n + "」の申込者" + cnt + "名にLINEで送信します。よろしいですか？")) return;
+  if (!confirm("「" + n + "」の申込者" + cnt + "名にLINEで送信しますか？")) return;
   $("a_send").disabled = true;
   say("送信中…");
   api("liff_admin_message", { ev: n, text: text }).then(function(st){ $("a_send").disabled = false; $("a_msg").value = ""; renderAdmin(st); })
@@ -1107,7 +1127,7 @@ function adminLoad(){
   if (e.img){ $("a_prev").src = e.img; $("a_prev").style.display = "block"; }
   renderApplicants();
   updatePreview();
-  say("イベントを表示しました（画像は、選択し直した場合のみ差し替えられます）" + (e.broadcastAt ? "／配信済 " + e.broadcastAt : ""));
+  say("イベント編集中" + (e.broadcastAt ? "／配信済 " + e.broadcastAt : ""));
 }
 
 // 複製: 読込中のイベントを元に新規作成（日付・締切・予約・配信情報は空にする。画像は引き継ぐ）
@@ -1127,7 +1147,7 @@ function adminCopy(){
   if (e.img){ $("a_prev").src = e.img; $("a_prev").style.display = "block"; } else { $("a_prev").style.display = "none"; }
   renderApplicants();
   updatePreview();
-  say("複製しました。イベント名と開催日を修正して保存してください（画像は複製元のイベントから引き継がれます）");
+  say("画像を含めて複製しました。イベント名と開催日を変更してください。");
   $("a_name").focus();
 }
 
@@ -1144,9 +1164,9 @@ function adminSave(mode){
   var cur = curEvent(d.name);
   if (!$("a_ev").value && cur && !confirm("同じ名前のイベント「" + d.name + "」が既にあります。上書きしますか？")) return;
   if (mode === "all"){
-    var warn = "保存して、友だち全員に今すぐ配信します。よろしいですか？";
-    if (cur && cur.broadcastAt) warn = cur.broadcastAt + " に配信済みのイベントです。再度、全員に配信しますか？";
-    if (!confirm(warn + "\n（配信前に「保存して、自分にだけテスト送信する」で表示を確認することを推奨します）")) return;
+    var warn = "「" + d.name + "」を保存して、友だち全員に今すぐ配信しますか？";
+    if (cur && cur.broadcastAt) warn = cur.broadcastAt + " に配信済みです。「" + d.name + "」を保存して、友だち全員に再配信しますか？";
+    if (!confirm(warn + (d.scheduleAt ? "\n即時配信すると予約は解除されます。" : ""))) return;
   }
   var btns = ["a_save","a_test","a_savebc"];
   btns.forEach(function(id){ $(id).disabled = true; });
